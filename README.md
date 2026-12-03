@@ -6,13 +6,14 @@ Releasing a new corpus version should be as easy as running a workflow. This
 action:
 
 1. determines the version of the release from the existing tags,
-2. checks `corpus.xml`, `CITATION.cff` and, if present, `.zenodo.json` for
+2. creates `CITATION.cff` from `corpus.xml` if the corpus has none yet,
+3. checks `corpus.xml`, `CITATION.cff` and, if present, `.zenodo.json` for
    consistency,
-3. updates version and release date in `CITATION.cff` (and `.zenodo.json`) and
+4. updates version and release date in `CITATION.cff` (and `.zenodo.json`) and
    adds the concept DOI to `corpus.xml` and `CITATION.cff` when given,
-4. commits these changes to the default branch,
-5. creates a draft GitHub release with generated release notes, and
-6. explains in the job summary how to complete the release.
+5. commits these changes to the default branch,
+6. creates a draft GitHub release with generated release notes, and
+7. explains in the job summary how to complete the release.
 
 Publishing the draft release is left to a human. With the
 [Zenodo GitHub integration](https://zenodo.org/account/settings/github/)
@@ -129,6 +130,35 @@ For a corpus that has been released before but has no DOI in `corpus.xml`, run
 the workflow with `bump: patch` and the `concept-doi` of the existing Zenodo
 record.
 
+## Creating CITATION.cff
+
+If the corpus has no `CITATION.cff`, the action creates one from `corpus.xml`
+and commits it with the release:
+
+| `CITATION.cff` | `corpus.xml` (`teiHeader`)                                          |
+| -------------- | ------------------------------------------------------------------- |
+| `title`        | `titleStmt/title`, followed by `title[@type="acronym"]` in brackets |
+| `authors`      | `titleStmt/editor`, with the ORCID from `@ref`                      |
+| `identifiers`  | the GitHub repository                                               |
+| `url`          | `https://dracor.org/` and the corpus name                           |
+| `abstract`     | `encodingDesc/projectDesc`                                          |
+| `license`      | `publicationStmt/availability/licence/@target`                      |
+
+The release fails if `corpus.xml` has no title, no `editor` or no licence that
+can be mapped to an SPDX identifier. Editor names given as plain text are split
+at the last space into given and family names, with a warning. For names like
+"Gimena del Rio Riande" use `persName`:
+
+```xml
+<editor ref="https://orcid.org/0000-0002-1421-4320">Frank Fischer</editor>
+<editor>
+  <persName><forename>Gimena</forename> <surname>del Rio Riande</surname></persName>
+</editor>
+```
+
+Affiliations and keywords other than the defaults can be added to the created
+file afterwards.
+
 ## Checks
 
 The action fails with a list of errors if any of these checks fail:
@@ -139,7 +169,8 @@ The action fails with a list of errors if any of these checks fail:
   - has at most one DOI `idno`, a bare DOI without resolver
   - has a concept DOI for the first stable release after a release candidate
 - `CITATION.cff`
-  - exists and is valid according to the CFF 1.2.0 schema
+  - exists or can be created from `corpus.xml` (see above)
+  - is valid according to the CFF 1.2.0 schema
   - has no placeholders from the template
   - has no Zenodo DOI differing from the concept DOI
   - has GitHub URLs matching the repository

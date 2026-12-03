@@ -3,7 +3,12 @@ import { exec, getExecOutput } from '@actions/exec';
 import * as github from '@actions/github';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { checkMetadata } from './checks.js';
-import { CitationInfo, readCitation, updateCitation } from './citation.js';
+import {
+  CitationInfo,
+  createCitation,
+  readCitation,
+  updateCitation,
+} from './citation.js';
 import { readCorpus, setCorpusDoi } from './corpus.js';
 import { formatSummary, SummaryData } from './summary.js';
 import {
@@ -125,12 +130,22 @@ export async function run(): Promise<void> {
     // check metadata
 
     const corpusText = read(CORPUS);
-    const citationText = read(CITATION);
+    let citationText = read(CITATION);
     const zenodoText = read(ZENODO);
     if (corpusText === null) {
       throw new Error(`${CORPUS} not found`);
     }
     const corpus = readCorpus(corpusText);
+
+    // create CITATION.cff from corpus.xml if there is none, so that it goes
+    // through the same checks as an existing one
+    const citationCreated = citationText === null;
+    if (citationCreated) {
+      const created = createCitation(corpus, repository);
+      errors.push(...created.errors);
+      warnings.push(...created.warnings);
+      citationText = created.text;
+    }
     const citation = parseFile<CitationInfo>(
       citationText,
       readCitation,
@@ -143,6 +158,8 @@ export async function run(): Promise<void> {
       doiInput: inputs.doi,
       requireDoi: !prerelease && latest !== null && isPrerelease(latest),
       prerelease,
+      // createCitation has already reported why it could not create the file
+      citationMissingReported: citationCreated,
     });
     errors.push(...result.errors);
     warnings.push(...result.warnings);
@@ -156,6 +173,7 @@ export async function run(): Promise<void> {
       warnings,
       changes: [],
       doi: result.doi,
+      citationCreated,
     };
     warnings.forEach((w) => core.warning(w));
     if (errors.length) {
@@ -174,7 +192,9 @@ export async function run(): Promise<void> {
     if (citationText !== null) {
       files.set(CITATION, updateCitation(citationText, { version, date, doi }));
       summary.changes.push(
-        `${CITATION}: version ${version}, date-released ${date}` +
+        `${CITATION}: ` +
+          (citationCreated ? `created from ${CORPUS}, ` : '') +
+          `version ${version}, date-released ${date}` +
           (doi &&
           !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase())
             ? `, DOI ${doi}`

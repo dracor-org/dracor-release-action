@@ -7,6 +7,8 @@ export interface SummaryData {
   warnings: string[];
   changes: string[];
   doi: string | null;
+  // CITATION.cff was created from corpus.xml
+  citationCreated?: boolean;
   releaseUrl?: string;
 }
 
@@ -23,6 +25,14 @@ export function nextSteps(data: SummaryData): string[] {
   const steps = [
     `Review the [draft release](${data.releaseUrl}) and edit the release notes.`,
   ];
+  if (data.citationCreated) {
+    steps.push(
+      'Check the CITATION.cff created from corpus.xml, especially the names ' +
+        'of the authors, and add their affiliations if you like. Changes ' +
+        'must be committed before publishing the release; then run the ' +
+        'workflow again to update the draft.'
+    );
+  }
   if (data.prerelease) {
     steps.push(
       `Make sure the repository is switched on in the [Zenodo GitHub ` +

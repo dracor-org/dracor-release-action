@@ -4,7 +4,7 @@
  * The action works on the files in the current directory, so each test runs
  * in a temporary copy of the ArDraCor fixture.
  */
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -183,6 +183,41 @@ describe('main.ts', () => {
 
     expect(committed()).toBe(false);
     expect(github.repos.createRelease).toHaveBeenCalled();
+  });
+
+  it('creates a missing CITATION.cff from corpus.xml', async () => {
+    rmSync(join(dir, 'CITATION.cff'));
+    writeFileSync(
+      join(dir, 'corpus.xml'),
+      read('corpus.xml').replace(
+        '</titleStmt>',
+        '  <editor>Ulrike Henny-Krahmer</editor>\r\n      </titleStmt>'
+      )
+    );
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    const cff = read('CITATION.cff');
+    expect(cff).toMatch(/family-names: 'Henny-Krahmer'/);
+    expect(cff).toMatch(/\nversion: '1.0.0-rc.1'\n/);
+    expect(exec.exec).toHaveBeenCalledWith(
+      'git',
+      expect.arrayContaining(['add', 'CITATION.cff'])
+    );
+    expect(summary()).toMatch(/CITATION.cff: created from corpus.xml/);
+    expect(summary()).toMatch(/Check the CITATION.cff created/);
+  });
+
+  it('fails if CITATION.cff cannot be created', async () => {
+    rmSync(join(dir, 'CITATION.cff'));
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalled();
+    expect(summary()).toMatch(/cannot be created from corpus.xml: no <editor>/);
+    expect(summary()).not.toMatch(/Copy it from/);
+    expect(committed()).toBe(false);
   });
 
   it('rejects a version that skips versions', async () => {

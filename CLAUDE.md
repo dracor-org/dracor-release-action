@@ -38,7 +38,9 @@ but this is a **JavaScript action** (`runs.using: node24`), so the bundled
   text edit
 - [src/citation.ts](src/citation.ts) — reads and validates `CITATION.cff`
   (schema in [src/schemas/](src/schemas/)); updates are text edits at the source
-  ranges of the parsed YAML nodes
+  ranges of the parsed YAML nodes. `createCitation` writes a new file from
+  `corpus.xml` for corpora that have none; `main.ts` then runs it through the
+  same checks as an existing one
 - [src/zenodo.ts](src/zenodo.ts), [src/doi.ts](src/doi.ts) — `.zenodo.json` and
   DOI helpers (including the concept DOI check against the Zenodo API)
 - [src/checks.ts](src/checks.ts) — cross-file consistency checks

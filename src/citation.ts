@@ -9,6 +9,7 @@ import {
   parseDocument,
   Scalar,
 } from 'yaml';
+import { CorpusInfo, Editor, licenceToSpdx } from './corpus.js';
 import schema from './schemas/cff-1.2.0.json' with { type: 'json' };
 
 export interface CitationInfo {
@@ -205,6 +206,134 @@ function setDoiIdentifier(source: string, doi: string): string {
     [lineStart, lineStart],
     `${prefix}type: doi${eol}${indent}value: ${quote(doi, q)}${eol}`
   );
+}
+
+export interface CreatedCitation {
+  // null if corpus.xml lacks data required for CITATION.cff
+  text: string | null;
+  errors: string[];
+  warnings: string[];
+}
+
+const ORCID = /^https:\/\/orcid\.org\/\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
+
+// a corpus editor as CFF person: forename and surname from persName, or the
+// plain-text name split at the last space
+function author(editor: Editor, warnings: string[]): string[] {
+  let given = editor.forename;
+  let family = editor.surname;
+  if (!family) {
+    const m = editor.text.match(/^(.*\S)\s+(\S+)$/);
+    given = m ? m[1] : null;
+    family = m ? m[2] : editor.text;
+    warnings.push(
+      `CITATION.cff: the name of the editor "${editor.text}" was split into ` +
+        `given names "${given ?? ''}" and family names "${family}". If this ` +
+        `is wrong, use <persName> with <forename> and <surname> in ` +
+        `corpus.xml or correct CITATION.cff.`
+    );
+  }
+  const q = (s: string) => quote(s, 'QUOTE_SINGLE');
+  const lines = [];
+  if (given) lines.push(`given-names: ${q(given)}`);
+  lines.push(`family-names: ${q(family)}`);
+  if (editor.ref && ORCID.test(editor.ref)) {
+    lines.push(`orcid: ${q(editor.ref)}`);
+  }
+  return lines.map((l, i) => (i === 0 ? `  - ${l}` : `    ${l}`));
+}
+
+// wrap text for a folded block scalar
+function fold(text: string, indent: string, width = 76): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && indent.length + line.length + word.length + 1 > width) {
+      lines.push(indent + line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(indent + line);
+  return lines;
+}
+
+/**
+ * Create CITATION.cff from corpus.xml for a corpus that does not have one yet.
+ * The editors in the titleStmt become the authors. Returns errors if
+ * corpus.xml lacks the title, editors or licence.
+ */
+export function createCitation(
+  corpus: CorpusInfo,
+  repository: string
+): CreatedCitation {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const missing = (what: string) =>
+    errors.push(
+      `CITATION.cff is missing and cannot be created from corpus.xml: ` +
+        `${what}. Add it to corpus.xml or add a CITATION.cff.`
+    );
+
+  if (!corpus.title) {
+    missing('no <title> in <titleStmt>');
+  }
+  if (!corpus.editors.length) {
+    missing('no <editor> in <titleStmt> to use as authors');
+  }
+  const license = licenceToSpdx(corpus.licence?.target ?? null);
+  if (!license) {
+    missing(
+      corpus.licence?.target
+        ? `the licence ${corpus.licence.target} is not recognised`
+        : 'no <licence> with a target in <availability>'
+    );
+  }
+  if (errors.length) {
+    return { text: null, errors, warnings };
+  }
+
+  const q = (s: string) => quote(s, 'QUOTE_SINGLE');
+  const title = corpus.acronym
+    ? `${corpus.title} (${corpus.acronym})`
+    : (corpus.title as string);
+  const frontend = corpus.name ? `https://dracor.org/${corpus.name}` : null;
+
+  const lines = [
+    '# Created from corpus.xml by the DraCor release action.',
+    `cff-version: 1.2.0`,
+    `title: ${q(title)}`,
+    `message: ${q('If you use this corpus, please cite it as below.')}`,
+    'type: dataset',
+    'authors:',
+    ...corpus.editors.flatMap((e) => author(e, warnings)),
+    'identifiers:',
+    '  - type: url',
+    `    value: ${q(`https://github.com/${repository}`)}`,
+  ];
+  if (frontend) {
+    lines.push(`url: ${q(frontend)}`);
+  }
+  if (corpus.description) {
+    const explore = frontend
+      ? ` Explore the corpus in the DraCor frontend: ${frontend}`
+      : '';
+    lines.push('abstract: >-', ...fold(corpus.description + explore, '  '));
+  } else {
+    warnings.push(
+      'CITATION.cff: no abstract, since corpus.xml has no <projectDesc>.'
+    );
+  }
+  lines.push(
+    'keywords:',
+    '  - Plays',
+    '  - Text Encoding Initiative',
+    '  - TEI',
+    `license: ${license}`,
+    '# version and date-released are set by the release workflow'
+  );
+  return { text: lines.join('\n') + '\n', errors, warnings };
 }
 
 export interface CitationUpdate {

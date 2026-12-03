@@ -18,6 +18,8 @@ export interface CheckOptions {
   // the release is the first stable one after a release candidate
   requireDoi: boolean;
   prerelease: boolean;
+  // a missing CITATION.cff has already been reported as error
+  citationMissingReported?: boolean;
   fetchFn?: typeof fetch;
 }
 
@@ -160,10 +162,12 @@ export async function checkMetadata(
   // CITATION.cff
 
   if (!citation) {
-    errors.push(
-      'CITATION.cff is missing. Copy it from ' +
-        'https://github.com/dracor-org/newdracor and adjust it.'
-    );
+    if (!options.citationMissingReported) {
+      errors.push(
+        'CITATION.cff is missing. Copy it from ' +
+          'https://github.com/dracor-org/newdracor and adjust it.'
+      );
+    }
   } else {
     const cffVersion = citation.data['cff-version'];
     if (cffVersion !== '1.2.0') {

@@ -1,10 +1,23 @@
 import { DOMParser } from '@xmldom/xmldom';
 import xpath from 'xpath';
 
+export interface Editor {
+  // the whole name, with whitespace normalized
+  text: string;
+  // from persName/forename and persName/surname if given
+  forename: string | null;
+  surname: string | null;
+  ref: string | null;
+}
+
 export interface CorpusInfo {
   root: string;
   name: string | null;
   title: string | null;
+  acronym: string | null;
+  editors: Editor[];
+  // the projectDesc as plain text
+  description: string | null;
   repo: string | null;
   // all idno elements with a type of "doi" in any capitalisation
   dois: { type: string; value: string }[];
@@ -25,9 +38,19 @@ const HEADER =
   '/*[self::tei:teiHeader or tei:teiHeader]/descendant-or-self::tei:teiHeader[1]';
 const PUB = `${HEADER}/tei:fileDesc/tei:publicationStmt`;
 
+function normalize(s: string): string | null {
+  const value = s.replace(/\s+/g, ' ').trim();
+  return value === '' ? null : value;
+}
+
 function str(expr: string, doc: Node): string | null {
-  const value = select(`string(${expr})`, doc, true) as string;
-  return value.trim() === '' ? null : value.trim();
+  return normalize(select(`string(${expr})`, doc, true) as string);
+}
+
+// all text of the selected nodes joined with spaces, e.g. several forenames
+function texts(expr: string, node: Node): string | null {
+  const nodes = select(expr, node) as unknown as Node[];
+  return normalize(nodes.map((n) => n.textContent ?? '').join(' '));
 }
 
 /**
@@ -67,6 +90,20 @@ export function readCorpus(xml: string): CorpusInfo {
     true
   ) as unknown as Element | undefined;
 
+  const editors = (
+    select(
+      `${HEADER}/tei:fileDesc/tei:titleStmt/tei:editor`,
+      doc
+    ) as unknown as Element[]
+  )
+    .map((e) => ({
+      text: normalize(e.textContent ?? '') ?? '',
+      forename: texts('tei:persName/tei:forename', e),
+      surname: texts('tei:persName/tei:surname', e),
+      ref: e.getAttribute('ref'),
+    }))
+    .filter((e) => e.text !== '');
+
   return {
     root: doc.documentElement.localName ?? doc.documentElement.nodeName,
     name: str(
@@ -74,6 +111,12 @@ export function readCorpus(xml: string): CorpusInfo {
       doc
     ),
     title: str(`${HEADER}/tei:fileDesc/tei:titleStmt/tei:title[1]`, doc),
+    acronym: str(
+      `${HEADER}/tei:fileDesc/tei:titleStmt/tei:title[@type = "acronym"][1]`,
+      doc
+    ),
+    editors,
+    description: str(`${HEADER}/tei:encodingDesc/tei:projectDesc`, doc),
     repo: str(
       `(${PUB}/tei:idno[@type = "repo"] | ${PUB}/tei:ref[@type = "repo"]/@target)[1]`,
       doc
@@ -134,7 +177,7 @@ export function setCorpusDoi(xml: string, doi: string): string {
 export function licenceToSpdx(target: string | null): string | null {
   if (!target) return null;
   if (
-    /creativecommons\.org\/(share-your-work\/public-domain\/cc0|publicdomain\/zero)/.test(
+    /creativecommons\.org\/((share-your-work\/)?public-domain\/cc0|publicdomain\/zero)/.test(
       target
     )
   ) {

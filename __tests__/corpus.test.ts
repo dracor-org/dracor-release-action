@@ -56,6 +56,38 @@ describe('readCorpus', () => {
     expect(info.dois).toEqual([{ type: 'DOI', value: '10.5281/zenodo.123' }]);
   });
 
+  it('reads editors, acronym and description', () => {
+    const info = readCorpus(
+      fixture('gershdracor').replace(
+        '<title type="acronym">',
+        `<editor ref="https://orcid.org/0000-0002-1421-4320">Frank
+          Fischer</editor>
+        <editor><persName><forename>Gimena</forename>
+          <surname>del Rio Riande</surname></persName></editor>
+        <editor/>
+        <title type="acronym">`
+      )
+    );
+    expect(info.title).toBe('German Shakespeare Drama Corpus');
+    expect(info.acronym).toBe('GerShDraCor');
+    expect(info.editors).toEqual([
+      {
+        text: 'Frank Fischer',
+        forename: null,
+        surname: null,
+        ref: 'https://orcid.org/0000-0002-1421-4320',
+      },
+      {
+        text: 'Gimena del Rio Riande',
+        forename: 'Gimena',
+        surname: 'del Rio Riande',
+        ref: null,
+      },
+    ]);
+    expect(info.description).toMatch(/^Edited by Frank Fischer\. This corpus/);
+    expect(info.description).toMatch(/README on GitHub\.$/);
+  });
+
   it('rejects malformed XML', () => {
     expect(() => readCorpus('<teiHeader>')).toThrow(/not well-formed/);
   });
@@ -130,6 +162,7 @@ describe('licenceToSpdx', () => {
       'CC0-1.0',
     ],
     ['https://creativecommons.org/publicdomain/zero/1.0/', 'CC0-1.0'],
+    ['https://creativecommons.org/public-domain/cc0/', 'CC0-1.0'],
     ['https://creativecommons.org/licenses/by/4.0/', 'CC-BY-4.0'],
     ['https://creativecommons.org/licenses/by-sa/4.0/deed.de', 'CC-BY-SA-4.0'],
     ['https://example.org/licence', null],
