@@ -35543,12 +35543,18 @@ function quote(value, style) {
 function replaceRange(source, range, text) {
 	return source.slice(0, range[0]) + text + source.slice(range[1]);
 }
+function lineEnding(source) {
+	return source.includes("\r\n") ? "\r\n" : "\n";
+}
 function appendLines(source, lines) {
-	return `${source}${source === "" || source.endsWith("\n") ? "" : "\n"}${lines}\n`;
+	const eol = lineEnding(source);
+	return `${source}${source === "" || source.endsWith("\n") ? "" : eol}${lines.replace(/\n/g, eol)}${eol}`;
 }
 function replaceScalar(source, node, value, q) {
 	const style = node.type === "QUOTE_DOUBLE" || node.type === "QUOTE_SINGLE" ? node.type : q;
-	return replaceRange(source, [node.range[0], node.range[1]], quote(value, style));
+	const [start, end] = node.range;
+	const space = source[start - 1] === ":" ? " " : "";
+	return replaceRange(source, [start, end], space + quote(value, style));
 }
 function setValue(source, key, value, before) {
 	const doc = parse(source);
@@ -35559,7 +35565,7 @@ function setValue(source, key, value, before) {
 	const pair = before ? doc.contents?.items?.find((p) => (0, import_dist$1.isPair)(p) && (0, import_dist$1.isScalar)(p.key) && p.key.value === before) : void 0;
 	if ((0, import_dist$1.isPair)(pair) && (0, import_dist$1.isScalar)(pair.key) && pair.key.range) {
 		const pos = pair.key.range[0];
-		return replaceRange(source, [pos, pos], `${line}\n`);
+		return replaceRange(source, [pos, pos], `${line}${lineEnding(source)}`);
 	}
 	return appendLines(source, line);
 }
@@ -35578,7 +35584,8 @@ function setDoiIdentifier(source, doi) {
 	const lineStart = source.lastIndexOf("\n", first.range[0] - 1) + 1;
 	const prefix = source.slice(lineStart, first.range[0]);
 	const indent = prefix.replace("-", " ");
-	return replaceRange(source, [lineStart, lineStart], `${prefix}type: doi\n${indent}value: ${quote(doi, q)}\n`);
+	const eol = lineEnding(source);
+	return replaceRange(source, [lineStart, lineStart], `${prefix}type: doi${eol}${indent}value: ${quote(doi, q)}${eol}`);
 }
 /**
 * Set version, release date and optionally the concept DOI in CITATION.cff.
@@ -46469,11 +46476,12 @@ function escapeXml(s) {
 */
 function setCorpusDoi(xml, doi) {
 	const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
-	const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
-	if (existing.test(xml)) return xml.replace(existing, idno);
 	const start = xml.search(/<publicationStmt[\s>]/);
-	const end = xml.indexOf("</publicationStmt>");
+	const end = xml.indexOf("</publicationStmt>", start);
 	if (start < 0 || end < 0) throw new Error("No publicationStmt found in corpus.xml");
+	const pub = xml.slice(start, end);
+	const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
+	if (existing.test(pub)) return xml.slice(0, start) + pub.replace(existing, idno) + xml.slice(end);
 	const eol = xml.includes("\r\n") ? "\r\n" : "\n";
 	const nameIdno = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
 	nameIdno.lastIndex = start;
@@ -46587,7 +46595,7 @@ async function checkMetadata(corpus, citation, zenodo, options) {
 	if (options.doiInput.trim()) {
 		inputDoi = normalizeDoi(options.doiInput);
 		if (!inputDoi) errors.push(`concept-doi: "${options.doiInput}" is not a valid DOI.`);
-		else if (corpusDoi && corpusDoi !== inputDoi) {
+		else if (corpusDoi && corpusDoi.toLowerCase() !== inputDoi.toLowerCase()) {
 			inputDoi = null;
 			errors.push(`concept-doi: corpus.xml already has the DOI ${corpusDoi}. The concept DOI of a corpus does not change.`);
 		} else {
@@ -48397,7 +48405,7 @@ var import_semver = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exp
 	};
 })))(), 1);
 const FIRST_VERSION = "1.0.0-rc.1";
-const BARE_VERSION = /^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$/;
+const BARE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-rc\.[1-9]\d*)?$/;
 const TAG_VERSION = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 /**
 * Parse a git tag name as a version. Returns the version without the `v`
@@ -48602,9 +48610,9 @@ async function run() {
 				date,
 				doi
 			}));
-			summary.changes.push(`${CITATION}: version ${version}, date-released ${date}` + (doi && !citation?.dois.includes(doi) ? `, DOI ${doi}` : ""));
+			summary.changes.push(`${CITATION}: version ${version}, date-released ${date}` + (doi && !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase()) ? `, DOI ${doi}` : ""));
 		}
-		if (doi && !corpus.dois.some((d) => d.value === doi)) {
+		if (doi && !corpus.dois.some((d) => d.value.toLowerCase() === doi.toLowerCase())) {
 			files.set(CORPUS, setCorpusDoi(corpusText, doi));
 			summary.changes.push(`${CORPUS}: concept DOI ${doi}`);
 		}

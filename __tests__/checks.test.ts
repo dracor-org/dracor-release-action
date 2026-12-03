@@ -151,6 +151,16 @@ describe('checkMetadata', () => {
     ]);
   });
 
+  it('compares DOIs case-insensitively', async () => {
+    const { corpus, citation } = ardracor('10.5281/zenodo.123');
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      doiInput: '10.5281/ZENODO.123',
+      fetchFn: zenodoFetch('10.5281/ZENODO.123'),
+    });
+    expect(result.errors).toEqual([]);
+  });
+
   it('uses the DOI from corpus.xml', async () => {
     const { corpus, citation } = ardracor('10.5281/zenodo.123');
     const result = await checkMetadata(corpus, citation, null, {

@@ -74,6 +74,8 @@ describe('checkVersion', () => {
     ['1.3', /not a valid version/],
     ['1.3.0-beta.1', /not a valid version/],
     ['1.3.0-rc.0', /not a valid version/],
+    ['01.3.0', /not a valid version/],
+    ['1.03.0', /not a valid version/],
   ])('rejects %s after 1.2.0', (v, message) => {
     const problems = checkVersion(v, tags);
     expect(problems).toHaveLength(1);

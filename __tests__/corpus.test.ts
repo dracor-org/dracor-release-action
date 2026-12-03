@@ -93,6 +93,20 @@ describe('setCorpusDoi', () => {
     expect(xml).not.toContain('zenodo.1<');
   });
 
+  it('does not replace a DOI outside the publicationStmt', () => {
+    const xml = setCorpusDoi(
+      header(`      <idno>test</idno>`).replace(
+        '</fileDesc>',
+        '<sourceDesc><bibl><idno type="doi">10.1000/paper</idno></bibl></sourceDesc></fileDesc>'
+      ),
+      '10.5281/zenodo.2'
+    );
+    expect(xml).toContain('<idno type="doi">10.1000/paper</idno>');
+    expect(readCorpus(xml).dois).toEqual([
+      { type: 'doi', value: '10.5281/zenodo.2' },
+    ]);
+  });
+
   it('skips idno elements of other types', () => {
     const xml = setCorpusDoi(
       header(`      <idno type="repo">https://github.com/x/y</idno>

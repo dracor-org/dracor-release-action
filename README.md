@@ -70,8 +70,9 @@ jobs:
 ```
 
 The workflow must run on the default branch. The action pushes the release
-commit with the workflow token, so the default branch must not be protected
-against pushes from GitHub Actions.
+commit with the credentials stored by `actions/checkout` (by default the
+workflow token), so the default branch must not be protected against pushes from
+GitHub Actions.
 
 ### Inputs
 
@@ -81,7 +82,7 @@ against pushes from GitHub Actions.
 | `bump`         | `auto`, `patch`, `minor` or `major`                          | `auto`         |
 | `concept-doi`  | Concept DOI from Zenodo, with or without `https://doi.org/`  |                |
 | `dry-run`      | Only check and report the planned changes                    | `false`        |
-| `github-token` | Token for pushing and creating the release                   | `github.token` |
+| `github-token` | Token for creating the draft release                         | `github.token` |
 
 ### Outputs
 

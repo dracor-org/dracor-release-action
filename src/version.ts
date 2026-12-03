@@ -5,7 +5,8 @@ export type Bump = 'auto' | 'patch' | 'minor' | 'major';
 export const FIRST_VERSION = '1.0.0-rc.1';
 
 // bare SemVer as we write it: no `v` prefix, prereleases only as `-rc.N`
-const BARE_VERSION = /^\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$/;
+const BARE_VERSION =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-rc\.[1-9]\d*)?$/;
 
 // tags we accept when reading the history, including a legacy `v` prefix
 const TAG_VERSION = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;

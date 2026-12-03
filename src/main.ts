@@ -175,10 +175,16 @@ export async function run(): Promise<void> {
       files.set(CITATION, updateCitation(citationText, { version, date, doi }));
       summary.changes.push(
         `${CITATION}: version ${version}, date-released ${date}` +
-          (doi && !citation?.dois.includes(doi) ? `, DOI ${doi}` : '')
+          (doi &&
+          !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase())
+            ? `, DOI ${doi}`
+            : '')
       );
     }
-    if (doi && !corpus.dois.some((d) => d.value === doi)) {
+    if (
+      doi &&
+      !corpus.dois.some((d) => d.value.toLowerCase() === doi.toLowerCase())
+    ) {
       files.set(CORPUS, setCorpusDoi(corpusText, doi));
       summary.changes.push(`${CORPUS}: concept DOI ${doi}`);
     }

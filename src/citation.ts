@@ -109,9 +109,16 @@ function replaceRange(source: string, range: [number, number], text: string) {
   return source.slice(0, range[0]) + text + source.slice(range[1]);
 }
 
+// line ending of the file, so inserted lines match the existing ones
+function lineEnding(source: string): string {
+  return source.includes('\r\n') ? '\r\n' : '\n';
+}
+
+// lines are joined with \n and converted to the line ending of the file
 function appendLines(source: string, lines: string): string {
-  const sep = source === '' || source.endsWith('\n') ? '' : '\n';
-  return `${source}${sep}${lines}\n`;
+  const eol = lineEnding(source);
+  const sep = source === '' || source.endsWith('\n') ? '' : eol;
+  return `${source}${sep}${lines.replace(/\n/g, eol)}${eol}`;
 }
 
 // replace a scalar keeping its quotes, or quote it like the rest of the file
@@ -120,11 +127,10 @@ function replaceScalar(source: string, node: Scalar, value: string, q: Quote) {
     node.type === 'QUOTE_DOUBLE' || node.type === 'QUOTE_SINGLE'
       ? node.type
       : q;
-  return replaceRange(
-    source,
-    [node.range![0], node.range![1]],
-    quote(value, style)
-  );
+  const [start, end] = node.range!;
+  // an empty value (`key:`) starts right after the colon
+  const space = source[start - 1] === ':' ? ' ' : '';
+  return replaceRange(source, [start, end], space + quote(value, style));
 }
 
 function setValue(
@@ -151,7 +157,7 @@ function setValue(
     : undefined;
   if (isPair(pair) && isScalar(pair.key) && pair.key.range) {
     const pos = pair.key.range[0];
-    return replaceRange(source, [pos, pos], `${line}\n`);
+    return replaceRange(source, [pos, pos], `${line}${lineEnding(source)}`);
   }
   return appendLines(source, line);
 }
@@ -193,10 +199,11 @@ function setDoiIdentifier(source: string, doi: string): string {
   const lineStart = source.lastIndexOf('\n', first.range[0] - 1) + 1;
   const prefix = source.slice(lineStart, first.range[0]);
   const indent = prefix.replace('-', ' ');
+  const eol = lineEnding(source);
   return replaceRange(
     source,
     [lineStart, lineStart],
-    `${prefix}type: doi\n${indent}value: ${quote(doi, q)}\n`
+    `${prefix}type: doi${eol}${indent}value: ${quote(doi, q)}${eol}`
   );
 }
 

@@ -116,7 +116,10 @@ export async function checkMetadata(
     inputDoi = normalizeDoi(options.doiInput);
     if (!inputDoi) {
       errors.push(`concept-doi: "${options.doiInput}" is not a valid DOI.`);
-    } else if (corpusDoi && corpusDoi !== inputDoi) {
+    } else if (
+      corpusDoi &&
+      corpusDoi.toLowerCase() !== inputDoi.toLowerCase()
+    ) {
       inputDoi = null;
       errors.push(
         `concept-doi: corpus.xml already has the DOI ${corpusDoi}. The ` +

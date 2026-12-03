@@ -101,15 +101,17 @@ function escapeXml(s: string): string {
 export function setCorpusDoi(xml: string, doi: string): string {
   const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
 
-  const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
-  if (existing.test(xml)) {
-    return xml.replace(existing, idno);
-  }
-
   const start = xml.search(/<publicationStmt[\s>]/);
-  const end = xml.indexOf('</publicationStmt>');
+  const end = xml.indexOf('</publicationStmt>', start);
   if (start < 0 || end < 0) {
     throw new Error('No publicationStmt found in corpus.xml');
+  }
+
+  // only replace a DOI in the publicationStmt, not one of a cited source
+  const pub = xml.slice(start, end);
+  const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
+  if (existing.test(pub)) {
+    return xml.slice(0, start) + pub.replace(existing, idno) + xml.slice(end);
   }
 
   const eol = xml.includes('\r\n') ? '\r\n' : '\n';

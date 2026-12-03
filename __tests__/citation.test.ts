@@ -132,6 +132,36 @@ identifiers:
     expect(readCitation(after).dois).toEqual([doi]);
   });
 
+  it('fills in empty values', () => {
+    const after = updateCitation(
+      'cff-version: 1.2.0\nversion:\ndate-released:\n',
+      update
+    );
+    expect(after).toBe(
+      "cff-version: 1.2.0\nversion: '1.1.0'\ndate-released: '2026-12-03'\n"
+    );
+  });
+
+  it('keeps CRLF line endings when adding lines', () => {
+    const before =
+      'cff-version: 1.2.0\r\nidentifiers:\r\n  - type: url\r\n    value: u\r\n';
+    const after = updateCitation(before, { ...update, doi });
+    expect(after.replace(/\r\n/g, '')).not.toContain('\n');
+    expect(readCitation(after).dois).toEqual([doi]);
+    expect(
+      updateCitation('cff-version: 1.2.0\r\n', { ...update, doi })
+    ).not.toMatch(/[^\r]\n/);
+  });
+
+  it('keeps comments about the release workflow', () => {
+    const comment =
+      '# version and date-released are set by the release workflow';
+    const after = updateCitation(`cff-version: 1.2.0\n${comment}\n`, update);
+    expect(after).toBe(
+      `cff-version: 1.2.0\n${comment}\nversion: '1.1.0'\ndate-released: '2026-12-03'\n`
+    );
+  });
+
   it('updates a top-level doi', () => {
     const after = updateCitation(
       "cff-version: 1.2.0\ndoi: '10.5281/zenodo.1'\n",
