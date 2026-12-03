@@ -1,0 +1,78 @@
+name: Continuous Integration
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test-typescript:
+    name: TypeScript Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check Format
+        run: pnpm run format:check
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Test
+        run: pnpm run ci-test
+
+      # dist/ is committed because a JavaScript action runs it directly
+      - name: Check dist/ is up to date
+        run: |
+          pnpm run package
+          if [ -n "$(git status --porcelain dist)" ]; then
+            echo "dist/ is out of date. Run 'pnpm run package' and commit the result." >&2
+            git diff --stat dist
+            exit 1
+          fi
+
+  test-action:
+    name: GitHub Action Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # run against the template corpus, which must fail because of its
+      # placeholders; a dry run never writes anything
+      - name: Dry run against fixture
+        id: dry-run
+        continue-on-error: true
+        working-directory: __fixtures__/corpora/newdracor
+        run: node ../../../dist/index.js
+        env:
+          INPUT_DRY-RUN: "true"
+          INPUT_GITHUB-TOKEN: ${{ github.token }}
+
+      - name: Expect failure
+        if: steps.dry-run.outcome != 'failure'
+        run: |
+          echo "Expected the dry run against the template to fail" >&2
+          exit 1

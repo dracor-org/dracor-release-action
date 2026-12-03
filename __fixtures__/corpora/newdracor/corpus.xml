@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dracorCorpus xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>New Drama Corpus</title>
+      </titleStmt>
+      <publicationStmt>
+        <publisher>DraCor Project</publisher>
+        <idno>new</idno>
+        <ref type="repo" target="https://github.com/dracor-org/newdracor"/>
+        <availability>
+          <licence target="https://creativecommons.org/share-your-work/public-domain/cc0/">
+            CC0
+          </licence>
+        </availability>
+      </publicationStmt>
+      <sourceDesc>
+        <p>See source information in individual TEI files.</p>
+      </sourceDesc>
+    </fileDesc>
+    <encodingDesc>
+      <projectDesc>
+        <p>
+          Describe your corpus in a few sentences.
+        </p>
+      </projectDesc>
+    </encodingDesc>
+    <revisionDesc>
+      <change when="yyyy-mm-dd" status="proposed"/>
+    </revisionDesc>
+  </teiHeader>
+</dracorCorpus>

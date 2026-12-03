@@ -1,0 +1,74 @@
+{
+  "name": "dracor-release-action",
+  "description": "GitHub action preparing releases of DraCor corpora",
+  "version": "0.0.0",
+  "author": "Carsten Milling <cmil@hashtable.de>",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/dracor-org/dracor-release-action#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dracor-org/dracor-release-action.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dracor-org/dracor-release-action/issues"
+  },
+  "keywords": [
+    "actions",
+    "release",
+    "TEI",
+    "DraCor",
+    "Zenodo"
+  ],
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "bundle": "pnpm run format:write && pnpm run package",
+    "ci-test": "vitest run --coverage",
+    "format:write": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "package": "rolldown -c rolldown.config.ts",
+    "package:watch": "pnpm run package -- --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "all": "pnpm run format:write && pnpm run lint && pnpm run typecheck && pnpm run ci-test && pnpm run package"
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "@actions/exec": "^3.0.0",
+    "@actions/github": "^9.1.1",
+    "@xmldom/xmldom": "^0.9.12",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "semver": "^7.8.6",
+    "xpath": "^0.1.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.1",
+    "@eslint/eslintrc": "^3.3.7",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "@types/semver": "^7.8.0",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import-x": "^4.18.1",
+    "eslint-plugin-prettier": "^5.5.7",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "rolldown": "^1.3.4",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

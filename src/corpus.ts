@@ -1,0 +1,143 @@
+import { DOMParser } from '@xmldom/xmldom';
+import xpath from 'xpath';
+
+export interface CorpusInfo {
+  root: string;
+  name: string | null;
+  title: string | null;
+  repo: string | null;
+  // all idno elements with a type of "doi" in any capitalisation
+  dois: { type: string; value: string }[];
+  licence: { target: string | null; text: string } | null;
+  placeholders: string[];
+}
+
+const PLACEHOLDERS = ['New Drama Corpus', 'Describe your corpus', 'yyyy-mm-dd'];
+
+const select = xpath.useNamespaces({
+  tei: 'http://www.tei-c.org/ns/1.0',
+  xml: 'http://www.w3.org/XML/1998/namespace',
+});
+
+// the corpus header can be the root element or wrapped in the deprecated
+// dracorCorpus or teiCorpus elements (see dutil:corpus-header in dracor-api)
+const HEADER =
+  '/*[self::tei:teiHeader or tei:teiHeader]/descendant-or-self::tei:teiHeader[1]';
+const PUB = `${HEADER}/tei:fileDesc/tei:publicationStmt`;
+
+function str(expr: string, doc: Node): string | null {
+  const value = select(`string(${expr})`, doc, true) as string;
+  return value.trim() === '' ? null : value.trim();
+}
+
+/**
+ * Parse corpus.xml and extract the information relevant for a release.
+ * Throws if the file is not well-formed XML.
+ */
+export function readCorpus(xml: string): CorpusInfo {
+  const errors: string[] = [];
+  let doc: Document | undefined;
+  try {
+    doc = new DOMParser({
+      onError: (level, msg) => {
+        if (level !== 'warning') errors.push(msg);
+      },
+    }).parseFromString(xml, 'text/xml') as unknown as Document;
+  } catch (e) {
+    // xmldom throws on fatal errors
+    errors.push((e as Error).message);
+  }
+  if (!doc?.documentElement || errors.length) {
+    throw new Error(`corpus.xml is not well-formed: ${errors.join('; ')}`);
+  }
+
+  const dois = (
+    select(
+      `${PUB}/tei:idno[translate(@type, 'DOI', 'doi') = 'doi']`,
+      doc
+    ) as unknown as Element[]
+  ).map((e) => ({
+    type: e.getAttribute('type') as string,
+    value: (e.textContent ?? '').trim(),
+  }));
+
+  const licenceEl = select(
+    `${PUB}/tei:availability/tei:licence[1]`,
+    doc,
+    true
+  ) as unknown as Element | undefined;
+
+  return {
+    root: doc.documentElement.localName ?? doc.documentElement.nodeName,
+    name: str(
+      `${PUB}/tei:idno[not(@type) or (@type = "URI" and @xml:base = "https://dracor.org/")][1]`,
+      doc
+    ),
+    title: str(`${HEADER}/tei:fileDesc/tei:titleStmt/tei:title[1]`, doc),
+    repo: str(
+      `(${PUB}/tei:idno[@type = "repo"] | ${PUB}/tei:ref[@type = "repo"]/@target)[1]`,
+      doc
+    ),
+    dois,
+    licence: licenceEl
+      ? {
+          target: licenceEl.getAttribute('target'),
+          text: (licenceEl.textContent ?? '').trim(),
+        }
+      : null,
+    placeholders: PLACEHOLDERS.filter((p) => xml.includes(p)),
+  };
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Add or replace the DOI idno in the publicationStmt of corpus.xml. This is a
+ * text edit, so the formatting of the rest of the file is preserved. The new
+ * idno is inserted after the one with the corpus name, using its indentation.
+ */
+export function setCorpusDoi(xml: string, doi: string): string {
+  const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
+
+  const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
+  if (existing.test(xml)) {
+    return xml.replace(existing, idno);
+  }
+
+  const start = xml.search(/<publicationStmt[\s>]/);
+  const end = xml.indexOf('</publicationStmt>');
+  if (start < 0 || end < 0) {
+    throw new Error('No publicationStmt found in corpus.xml');
+  }
+
+  const eol = xml.includes('\r\n') ? '\r\n' : '\n';
+  const nameIdno = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
+  nameIdno.lastIndex = start;
+  let m;
+  while ((m = nameIdno.exec(xml)) && m.index < end) {
+    const attrs = m[2] ?? '';
+    if (!/\btype=/.test(attrs) || /\btype="URI"/.test(attrs)) {
+      const pos = m.index + m[0].length;
+      return `${xml.slice(0, pos)}${eol}${m[1]}${idno}${xml.slice(pos)}`;
+    }
+  }
+  throw new Error('No idno with the corpus name found in corpus.xml');
+}
+
+/**
+ * Map a licence URL to an SPDX identifier, as used in CITATION.cff.
+ */
+export function licenceToSpdx(target: string | null): string | null {
+  if (!target) return null;
+  if (
+    /creativecommons\.org\/(share-your-work\/public-domain\/cc0|publicdomain\/zero)/.test(
+      target
+    )
+  ) {
+    return 'CC0-1.0';
+  }
+  const m = target.match(/creativecommons\.org\/licenses\/([a-z-]+)\/(\d\.\d)/);
+  return m ? `CC-${m[1].toUpperCase()}-${m[2]}` : null;
+}

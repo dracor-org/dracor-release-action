@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<teiCorpus xmlns="http://www.tei-c.org/ns/1.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Argentinian Drama Corpus</title>
+      </titleStmt>
+      <publicationStmt>
+        <publisher>DraCor</publisher>
+        <idno type="URI" xml:base="https://dracor.org/">ar</idno>
+        <idno type="repo">https://github.com/dracor-org/ardracor</idno>
+        <availability>
+          <licence target="https://creativecommons.org/share-your-work/public-domain/cc0/">
+            CC0
+          </licence>
+        </availability>
+      </publicationStmt>
+    </fileDesc>
+    <encodingDesc>
+      <projectDesc>
+        <p>
+          ArDraCor is a growing corpus of TEI-encoded Argentinian plays (18th century–1920).
+          It is a joint effort between the working group RosDH from the University of Rostock (Germany) and the HD LAB-CONICET (Argentina).
+          For a corpus description and full credits please see the <ref target="https://github.com/dracor-org/ardracor">README on GitHub</ref>.
+        </p>
+      </projectDesc>
+    </encodingDesc>
+    <revisionDesc>
+      <change when="2026-03-18" status="published"/>
+      <change when="2025-08-25" status="draft"/>
+      <change when="2025-06-02" status="proposed"/>
+    </revisionDesc>
+  </teiHeader>
+</teiCorpus>

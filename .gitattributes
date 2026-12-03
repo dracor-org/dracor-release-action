@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+dist/** -diff linguist-generated=true
+
+# keep the original line endings of corpus files used as fixtures
+__fixtures__/corpora/** -text

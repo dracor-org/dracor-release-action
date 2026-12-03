@@ -1,0 +1,42 @@
+# CITATION.cff template for DraCor corpora
+#
+# Replace all instances of "new" with the short name of the new corpus and
+# adjust the remaining placeholders. Uncomment optional fields as needed and
+# remove the ones that are not used (as well as this comment).
+# Validate with: https://citation-file-format.github.io/cff-initializer-javascript/
+# or `cffconvert --validate`.
+
+cff-version: 1.2.0
+title: New Drama Corpus (NewDraCor)
+message: 'If you use this corpus, please cite it as below.'
+type: dataset
+authors:
+  - given-names: Firstname
+    family-names: Lastname
+    # email: name@example.org
+    # affiliation: Institution
+    # orcid: 'https://orcid.org/0000-0000-0000-0000'
+  # - given-names: Firstname
+  #   family-names: Lastname
+  #   affiliation: Institution
+  #   orcid: 'https://orcid.org/0000-0000-0000-0000'
+identifiers:
+  # - type: doi
+  #   value: '10.5281/zenodo.0000000'
+  - type: url
+    value: 'https://github.com/dracor-org/newdracor'
+# repository-code: 'https://github.com/dracor-org/newdracor'
+url: 'https://dracor.org/new'
+abstract: >-
+  Describe your corpus in a few sentences. Explore the corpus
+  in the DraCor frontend: https://dracor.org/new
+keywords:
+  - Plays
+  - Text Encoding Initiative
+  - TEI
+  # - DraCor
+  # - Language or national literature
+  # - Period, genre or author
+license: CC0-1.0
+# version: '1.0.0-rc.1'
+# date-released: 'yyyy-mm-dd'

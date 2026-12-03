@@ -1,0 +1,27 @@
+import { readFileSync } from 'fs';
+import { describe, expect, it } from 'vitest';
+import { readZenodo, updateZenodo } from '../src/zenodo.js';
+
+describe('zenodo', () => {
+  it('reads title and license', () => {
+    const info = readZenodo(
+      readFileSync('__fixtures__/corpora/zenodo.json', 'utf-8')
+    );
+    expect(info.title).toBe('DraCor API');
+    expect(readZenodo('{"license": {"id": "cc0-1.0"}}').license).toBe(
+      'cc0-1.0'
+    );
+  });
+
+  it('rejects invalid JSON', () => {
+    expect(() => readZenodo('{')).toThrow(/not valid JSON/);
+  });
+
+  it('sets version and date, keeping the indentation', () => {
+    const text = '{\n    "title": "X"\n}\n';
+    expect(updateZenodo(text, { version: '1.0.0', date: '2026-12-03' })).toBe(
+      '{\n    "title": "X",\n    "version": "1.0.0",\n' +
+        '    "publication_date": "2026-12-03"\n}\n'
+    );
+  });
+});

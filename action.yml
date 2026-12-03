@@ -1,0 +1,51 @@
+name: "DraCor corpus release"
+description: >
+  Prepare a release of a DraCor corpus: determine the version, check corpus.xml,
+  CITATION.cff and .zenodo.json, update version and release date, commit, and
+  create a draft GitHub release
+author: "Carsten Milling <cmil@hashtable.de>"
+
+inputs:
+  version:
+    description: >
+      Version to release (bare SemVer like 1.2.0 or 2.0.0-rc.1). Leave empty to
+      determine it automatically.
+    required: false
+    default: ""
+  bump:
+    description: >
+      Part of the version to increment when the version is determined
+      automatically: auto, patch, minor or major. "auto" makes the first release
+      1.0.0-rc.1, follows a release candidate with its stable version and
+      increments the minor version otherwise.
+    required: false
+    default: "auto"
+  concept-doi:
+    description: >
+      Concept DOI of the corpus on Zenodo ("Cite all versions"). It is added to
+      corpus.xml and CITATION.cff. Required for the first stable release after
+      the release candidate.
+    required: false
+    default: ""
+  dry-run:
+    description: "Only check and report the planned changes"
+    required: false
+    default: "false"
+  github-token:
+    description: "Token for creating the draft release"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: "The version being released"
+  prerelease:
+    description: "Whether the version is a release candidate"
+  commit:
+    description: "SHA of the commit the release points to"
+  release-url:
+    description: "URL of the draft release"
+
+runs:
+  using: node24
+  main: dist/index.js

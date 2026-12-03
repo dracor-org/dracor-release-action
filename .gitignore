@@ -1,0 +1,7 @@
+.claude
+node_modules
+coverage
+*.log
+.DS_Store
+.eslintcache
+*.tsbuildinfo

@@ -1,0 +1,232 @@
+import { readFileSync } from 'fs';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  checkMetadata,
+  CheckOptions,
+  normalizeRepoUrl,
+} from '../src/checks.js';
+import { readCitation, updateCitation } from '../src/citation.js';
+import { readCorpus, setCorpusDoi } from '../src/corpus.js';
+import { readZenodo } from '../src/zenodo.js';
+
+const fixture = (name: string, file: string) =>
+  readFileSync(`__fixtures__/corpora/${name}/${file}`, 'utf-8');
+
+// a fetch that answers like Zenodo for a concept record
+const zenodoFetch = (conceptdoi: string) =>
+  vi.fn(
+    async () =>
+      new Response(JSON.stringify({ conceptdoi }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+  ) as unknown as typeof fetch;
+
+const options: CheckOptions = {
+  repository: 'dracor-org/ardracor',
+  doiInput: '',
+  requireDoi: false,
+  prerelease: false,
+  fetchFn: zenodoFetch('10.5281/zenodo.123'),
+};
+
+function ardracor(doi?: string) {
+  let xml = fixture('ardracor', 'corpus.xml');
+  let cff = fixture('ardracor', 'CITATION.cff');
+  if (doi) {
+    xml = setCorpusDoi(xml, doi);
+    cff = updateCitation(cff, { version: '1.0.0', date: '2026-01-01', doi });
+  }
+  return { corpus: readCorpus(xml), citation: readCitation(cff) };
+}
+
+describe('normalizeRepoUrl', () => {
+  it.each([
+    'https://github.com/dracor-org/GerDraCor',
+    'https://github.com/dracor-org/gerdracor/',
+    'https://github.com/dracor-org/gerdracor.git',
+    'https://github.com/dracor-org/gerdracor#readme',
+    'git@github.com:dracor-org/gerdracor.git',
+  ])('normalizes %s', (url) => {
+    expect(normalizeRepoUrl(url)).toBe('github.com/dracor-org/gerdracor');
+  });
+});
+
+describe('checkMetadata', () => {
+  it('passes a released corpus with a few warnings', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, options);
+    expect(result.errors).toEqual([]);
+    expect(result.doi).toBeNull();
+    expect(result.warnings.join('\n')).toMatch(/deprecated/);
+    expect(result.warnings.join('\n')).toMatch(/No concept DOI/);
+  });
+
+  it('reports the placeholders of the template', async () => {
+    const result = await checkMetadata(
+      readCorpus(fixture('newdracor', 'corpus.xml')),
+      readCitation(fixture('newdracor', 'CITATION.cff')),
+      null,
+      { ...options, repository: 'dracor-org/foodracor', prerelease: true }
+    );
+    const errors = result.errors.join('\n');
+    expect(errors).toMatch(/corpus.xml: template placeholder "New Drama/);
+    expect(errors).toMatch(/CITATION.cff: template placeholder "Firstname"/);
+    expect(errors).toMatch(/newdracor does not match/);
+    expect(errors).toMatch(/does not match the repository/);
+  });
+
+  it('requires a DOI after a release candidate', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      requireDoi: true,
+    });
+    expect(result.errors).toEqual([
+      expect.stringMatching(/No concept DOI.*concept-doi/),
+    ]);
+  });
+
+  it('does not require a DOI for a release candidate', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      prerelease: true,
+    });
+    expect(result.warnings.join()).not.toMatch(/No concept DOI/);
+  });
+
+  it('accepts a concept DOI as input', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      requireDoi: true,
+      doiInput: 'https://doi.org/10.5281/zenodo.123',
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.doi).toBe('10.5281/zenodo.123');
+  });
+
+  it('rejects a version DOI', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      doiInput: '10.5281/zenodo.124',
+    });
+    expect(result.errors).toEqual([
+      expect.stringMatching(/single version.*10\.5281\/zenodo\.123/),
+    ]);
+  });
+
+  it('warns if Zenodo cannot be reached', async () => {
+    const { corpus, citation } = ardracor();
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      doiInput: '10.5281/zenodo.123',
+      fetchFn: vi.fn(async () => {
+        throw new Error('offline');
+      }) as unknown as typeof fetch,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join()).toMatch(/could not verify.*offline/);
+  });
+
+  it('rejects an invalid or a changed DOI', async () => {
+    const invalid = ardracor();
+    expect(
+      (
+        await checkMetadata(invalid.corpus, invalid.citation, null, {
+          ...options,
+          doiInput: 'zenodo.123',
+        })
+      ).errors
+    ).toEqual([expect.stringMatching(/not a valid DOI/)]);
+
+    const { corpus, citation } = ardracor('10.5281/zenodo.123');
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      doiInput: '10.5281/zenodo.999',
+    });
+    expect(result.errors).toEqual([
+      expect.stringMatching(/already has the DOI 10\.5281\/zenodo\.123/),
+    ]);
+  });
+
+  it('uses the DOI from corpus.xml', async () => {
+    const { corpus, citation } = ardracor('10.5281/zenodo.123');
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      requireDoi: true,
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.doi).toBe('10.5281/zenodo.123');
+  });
+
+  it('reports a different DOI in CITATION.cff', async () => {
+    const { corpus } = ardracor('10.5281/zenodo.123');
+    const citation = readCitation(
+      updateCitation(fixture('ardracor', 'CITATION.cff'), {
+        version: '1.0.0',
+        date: '2026-01-01',
+        doi: '10.5281/zenodo.999',
+      })
+    );
+    const result = await checkMetadata(corpus, citation, null, options);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/zenodo\.999 differs/),
+    ]);
+  });
+
+  it('suggests the DOI from CITATION.cff', async () => {
+    const corpus = readCorpus(fixture('caldracor', 'corpus.xml'));
+    const citation = readCitation(fixture('caldracor', 'CITATION.cff'));
+    const result = await checkMetadata(corpus, citation, null, {
+      ...options,
+      repository: 'dracor-org/caldracor',
+    });
+    expect(result.errors).toEqual([]);
+    const warnings = result.warnings.join('\n');
+    expect(warnings).toMatch(/CITATION.cff has 10\.5281\/zenodo\.15039503/);
+    expect(warnings).toMatch(/cff-version 1.3.0 is not supported/);
+  });
+
+  it('compares the licences', async () => {
+    const { corpus } = ardracor();
+    const citation = readCitation(
+      fixture('ardracor', 'CITATION.cff').replace(
+        'license: CC0-1.0',
+        'license: CC-BY-4.0'
+      )
+    );
+    const result = await checkMetadata(corpus, citation, null, options);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/license CC-BY-4.0 does not match.*CC0-1.0/),
+    ]);
+  });
+
+  it('requires CITATION.cff', async () => {
+    const { corpus } = ardracor();
+    const result = await checkMetadata(corpus, null, null, options);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/CITATION.cff is missing/),
+    ]);
+  });
+
+  it('checks .zenodo.json', async () => {
+    const { corpus, citation } = ardracor();
+    const zenodo = readZenodo(
+      JSON.stringify({
+        title: 'Something else',
+        license: { id: 'cc-by-4.0' },
+        doi: '10.5281/zenodo.1',
+      })
+    );
+    const result = await checkMetadata(corpus, citation, zenodo, options);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/remove "doi"/),
+      expect.stringMatching(/license cc-by-4.0 does not match/),
+    ]);
+    expect(result.warnings.join('\n')).toMatch(
+      /Zenodo uses .zenodo.json instead of CITATION.cff/
+    );
+  });
+});
