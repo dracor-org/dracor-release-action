@@ -4,6 +4,7 @@ import {
   checkMetadata,
   CheckOptions,
   normalizeRepoUrl,
+  primaryLanguage,
 } from '../src/checks.js';
 import { readCitation, updateCitation } from '../src/citation.js';
 import { readCorpus, setCorpusDoi } from '../src/corpus.js';
@@ -238,5 +239,59 @@ describe('checkMetadata', () => {
     expect(result.warnings.join('\n')).toMatch(
       /Zenodo uses .zenodo.json instead of CITATION.cff/
     );
+  });
+
+  it('compares the language of .zenodo.json and corpus.xml', async () => {
+    const { citation } = ardracor();
+    const corpus = readCorpus(
+      fixture('ardracor', 'corpus.xml').replace(
+        '</fileDesc>',
+        '</fileDesc><profileDesc><langUsage>' +
+          '<language ident="da-NO">Dano-Norwegian</language>' +
+          '<language ident="nn">Nynorsk</language>' +
+          '</langUsage></profileDesc>'
+      )
+    );
+    const check = async (language?: string) =>
+      (
+        await checkMetadata(
+          corpus,
+          citation,
+          readZenodo(JSON.stringify({ language })),
+          options
+        )
+      ).errors;
+
+    expect(await check('dan')).toEqual([]);
+    expect(await check('nno')).toEqual([]);
+    expect(await check()).toEqual([]);
+    expect(await check('deu')).toEqual([
+      expect.stringMatching(/language deu does not match.*\(da-NO, nn\)/),
+    ]);
+    // nothing to compare without langUsage
+    const without = ardracor();
+    expect(
+      (
+        await checkMetadata(
+          without.corpus,
+          without.citation,
+          readZenodo('{"language": "deu"}'),
+          options
+        )
+      ).errors
+    ).toEqual([]);
+  });
+});
+
+describe('primaryLanguage', () => {
+  it.each([
+    ['de', 'de'],
+    ['deu', 'de'],
+    ['ger', 'de'],
+    ['de-AT', 'de'],
+    ['grc', 'grc'],
+    ['1', '1'],
+  ])('maps %s to %s', (tag, language) => {
+    expect(primaryLanguage(tag)).toBe(language);
   });
 });

@@ -2,6 +2,8 @@ export interface ZenodoInfo {
   data: Record<string, unknown>;
   title: string | null;
   license: string | null;
+  // ISO 639-2 or 639-3 code
+  language: string | null;
   doi: string | null;
 }
 
@@ -23,6 +25,7 @@ export function readZenodo(text: string): ZenodoInfo {
     data,
     title: typeof data.title === 'string' ? data.title : null,
     license: typeof license === 'string' ? license : (license?.id ?? null),
+    language: typeof data.language === 'string' ? data.language : null,
     doi: typeof data.doi === 'string' ? data.doi : null,
   };
 }

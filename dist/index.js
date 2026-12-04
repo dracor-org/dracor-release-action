@@ -44715,6 +44715,7 @@ function readCorpus(xml) {
 		acronym: str(`${HEADER}/tei:fileDesc/tei:titleStmt/tei:title[@type = "acronym"][1]`, doc),
 		editors,
 		description: str(`${HEADER}/tei:encodingDesc/tei:projectDesc`, doc),
+		languages: select(`${HEADER}/tei:profileDesc/tei:langUsage/tei:language/@ident`, doc).map((a) => a.value.trim()).filter((l) => l !== ""),
 		repo: str(`(${PUB}/tei:idno[@type = "repo"] | ${PUB}/tei:ref[@type = "repo"]/@target)[1]`, doc),
 		dois,
 		licence: licenceEl ? {
@@ -46648,6 +46649,18 @@ async function checkConceptDoi(doi, fetchFn = fetch) {
 function normalizeRepoUrl(url) {
 	return url.trim().toLowerCase().replace(/^(https?:\/\/|git@)/, "").replace(/^github\.com:/, "github.com/").replace(/[#?].*$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
 }
+/**
+* Get the primary language subtag of a BCP 47 tag or an ISO 639 code for
+* comparison. Intl maps three-letter codes to the two-letter ones where these
+* exist, so "deu", "ger" and "de-AT" all give "de".
+*/
+function primaryLanguage(tag) {
+	try {
+		return new Intl.Locale(tag.trim()).language;
+	} catch {
+		return tag.trim().toLowerCase();
+	}
+}
 function sameText(a, b) {
 	const norm = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
 	return norm(a).includes(norm(b));
@@ -46722,6 +46735,8 @@ async function checkMetadata(corpus, citation, zenodo, options) {
 		if (zenodo.doi) errors.push(".zenodo.json: remove \"doi\". Zenodo assigns a new DOI to each release.");
 		const spdx = licenceToSpdx(corpus.licence?.target ?? null);
 		if (spdx && zenodo.license && zenodo.license.toLowerCase() !== spdx.toLowerCase()) errors.push(`.zenodo.json: license ${zenodo.license} does not match the licence in corpus.xml (${spdx}).`);
+		const lang = zenodo.language ? primaryLanguage(zenodo.language) : null;
+		if (lang && corpus.languages.length && !corpus.languages.some((l) => primaryLanguage(l) === lang)) errors.push(`.zenodo.json: language ${zenodo.language} does not match the language in corpus.xml (${corpus.languages.join(", ")}).`);
 		if (corpus.title && zenodo.title && !sameText(zenodo.title, corpus.title)) warnings.push(`.zenodo.json: the title "${zenodo.title}" does not contain the corpus title "${corpus.title}".`);
 	}
 	return {
@@ -48571,6 +48586,7 @@ function readZenodo(text) {
 		data,
 		title: typeof data.title === "string" ? data.title : null,
 		license: typeof license === "string" ? license : license?.id ?? null,
+		language: typeof data.language === "string" ? data.language : null,
 		doi: typeof data.doi === "string" ? data.doi : null
 	};
 }

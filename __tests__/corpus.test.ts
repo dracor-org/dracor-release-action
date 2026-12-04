@@ -86,6 +86,23 @@ describe('readCorpus', () => {
     ]);
     expect(info.description).toMatch(/^Edited by Frank Fischer\. This corpus/);
     expect(info.description).toMatch(/README on GitHub\.$/);
+    expect(info.languages).toEqual([]);
+  });
+
+  it('reads the languages from langUsage', () => {
+    const info = readCorpus(
+      header('      <idno>test</idno>').replace(
+        '</fileDesc>',
+        `</fileDesc>
+  <profileDesc>
+    <langUsage>
+      <language ident="da-NO">Dano-Norwegian</language>
+      <language ident="nb">Norwegian</language>
+    </langUsage>
+  </profileDesc>`
+      )
+    );
+    expect(info.languages).toEqual(['da-NO', 'nb']);
   });
 
   it('rejects malformed XML', () => {

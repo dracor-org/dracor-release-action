@@ -37,6 +37,19 @@ export function normalizeRepoUrl(url: string): string {
     .replace(/\.git$/, '');
 }
 
+/**
+ * Get the primary language subtag of a BCP 47 tag or an ISO 639 code for
+ * comparison. Intl maps three-letter codes to the two-letter ones where these
+ * exist, so "deu", "ger" and "de-AT" all give "de".
+ */
+export function primaryLanguage(tag: string): string {
+  try {
+    return new Intl.Locale(tag.trim()).language;
+  } catch {
+    return tag.trim().toLowerCase();
+  }
+}
+
 function sameText(a: string, b: string): boolean {
   const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
   return norm(a).includes(norm(b));
@@ -255,6 +268,17 @@ export async function checkMetadata(
       errors.push(
         `.zenodo.json: license ${zenodo.license} does not match the licence ` +
           `in corpus.xml (${spdx}).`
+      );
+    }
+    const lang = zenodo.language ? primaryLanguage(zenodo.language) : null;
+    if (
+      lang &&
+      corpus.languages.length &&
+      !corpus.languages.some((l) => primaryLanguage(l) === lang)
+    ) {
+      errors.push(
+        `.zenodo.json: language ${zenodo.language} does not match the ` +
+          `language in corpus.xml (${corpus.languages.join(', ')}).`
       );
     }
     if (corpus.title && zenodo.title && !sameText(zenodo.title, corpus.title)) {

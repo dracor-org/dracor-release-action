@@ -8,6 +8,7 @@ describe('zenodo', () => {
       readFileSync('__fixtures__/corpora/zenodo.json', 'utf-8')
     );
     expect(info.title).toBe('DraCor API');
+    expect(info.language).toBe('eng');
     expect(readZenodo('{"license": {"id": "cc0-1.0"}}').license).toBe(
       'cc0-1.0'
     );

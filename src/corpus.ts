@@ -18,6 +18,8 @@ export interface CorpusInfo {
   editors: Editor[];
   // the projectDesc as plain text
   description: string | null;
+  // BCP 47 tags from profileDesc/langUsage/language/@ident
+  languages: string[];
   repo: string | null;
   // all idno elements with a type of "doi" in any capitalisation
   dois: { type: string; value: string }[];
@@ -117,6 +119,14 @@ export function readCorpus(xml: string): CorpusInfo {
     ),
     editors,
     description: str(`${HEADER}/tei:encodingDesc/tei:projectDesc`, doc),
+    languages: (
+      select(
+        `${HEADER}/tei:profileDesc/tei:langUsage/tei:language/@ident`,
+        doc
+      ) as unknown as Attr[]
+    )
+      .map((a) => a.value.trim())
+      .filter((l) => l !== ''),
     repo: str(
       `(${PUB}/tei:idno[@type = "repo"] | ${PUB}/tei:ref[@type = "repo"]/@target)[1]`,
       doc

@@ -178,6 +178,8 @@ The action fails with a list of errors if any of these checks fail:
 - `.zenodo.json`
   - is valid JSON without a `doi`
   - has a license matching the licence in `corpus.xml`
+  - has a `language` matching one of the languages in the `langUsage` of
+    `corpus.xml`, if both give one (`deu` matches `de`, `dan` matches `da-NO`)
 - `concept-doi`
   - is a DOI, does not differ from a DOI already in `corpus.xml`
   - is a concept DOI and not the DOI of a single version (checked with the
