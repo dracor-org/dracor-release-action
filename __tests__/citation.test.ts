@@ -217,6 +217,25 @@ identifiers:
     expect(readCitation(after).dois).toEqual([doi]);
   });
 
+  it('adds a missing license but keeps an existing one', () => {
+    const added = updateCitation('cff-version: 1.2.0\n', {
+      ...update,
+      license: 'CC-BY-4.0',
+    });
+    expect(readCitation(added).licenses).toEqual(['CC-BY-4.0']);
+    expect(
+      updateCitation("cff-version: 1.2.0\n# license: 'CC0-1.0'\n", {
+        ...update,
+        license: 'CC-BY-4.0',
+      })
+    ).not.toContain('#');
+    const kept = updateCitation('cff-version: 1.2.0\nlicense: CC0-1.0\n', {
+      ...update,
+      license: 'CC-BY-4.0',
+    });
+    expect(readCitation(kept).licenses).toEqual(['CC0-1.0']);
+  });
+
   it('fills in empty values', () => {
     const after = updateCitation(
       'cff-version: 1.2.0\nversion:\ndate-released:\n',

@@ -8,6 +8,7 @@ import {
 } from '../src/checks.js';
 import { readCitation, updateCitation } from '../src/citation.js';
 import { readCorpus, setCorpusDoi } from '../src/corpus.js';
+import { licenseText } from '../src/license.js';
 import { readZenodo } from '../src/zenodo.js';
 
 const fixture = (name: string, file: string) =>
@@ -280,6 +281,61 @@ describe('checkMetadata', () => {
         )
       ).errors
     ).toEqual([]);
+  });
+});
+
+describe('checkMetadata: LICENSE', () => {
+  const check = async (text: string, xml = fixture('ardracor', 'corpus.xml')) =>
+    (
+      await checkMetadata(readCorpus(xml), ardracor().citation, null, {
+        ...options,
+        licenseFile: { name: 'LICENSE', text },
+      })
+    ).errors;
+  const noLicence = fixture('ardracor', 'corpus.xml').replace(
+    /<availability>[\s\S]*<\/availability>/,
+    ''
+  );
+
+  it('accepts the legal code of the licence in corpus.xml', async () => {
+    expect(await check(licenseText('CC0-1.0'))).toEqual([]);
+  });
+
+  it('rejects the legal code of another licence', async () => {
+    expect(await check(licenseText('CC-BY-4.0'))).toEqual([
+      expect.stringMatching(/legal code of CC-BY-4.0, but .* CC0-1.0/),
+    ]);
+  });
+
+  it('warns about an unrecognised licence file', async () => {
+    const result = await checkMetadata(
+      ardracor().corpus,
+      ardracor().citation,
+      null,
+      {
+        ...options,
+        licenseFile: { name: 'LICENSE', text: 'GNU GENERAL PUBLIC LICENSE' },
+      }
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toContainEqual(
+      expect.stringMatching(
+        /could not be recognised as the legal code of CC0-1.0.*license: CC0-1.0/
+      )
+    );
+  });
+
+  it('asks for the licence in corpus.xml', async () => {
+    expect(await check(licenseText('CC-BY-4.0'), noLicence)).toEqual([
+      expect.stringMatching(/declares no licence\. Run .* license: CC-BY-4.0/),
+    ]);
+    expect(
+      await check('Attribution-NonCommercial 3.0 Unported', noLicence)
+    ).toEqual([
+      expect.stringContaining(
+        'Add <licence target="https://creativecommons.org/licenses/by-nc/3.0/">CC BY-NC 3.0</licence> to the <availability>'
+      ),
+    ]);
   });
 });
 

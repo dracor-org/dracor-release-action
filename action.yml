@@ -27,6 +27,14 @@ inputs:
       the release candidate.
     required: false
     default: ""
+  license:
+    description: >
+      Licence to add where it is missing: a LICENSE file, the licence in
+      corpus.xml, and the license in CITATION.cff and .zenodo.json. One of
+      CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, CC-BY-NC-4.0 or CC-BY-NC-SA-4.0; empty
+      or "none" for no change. Fails if a file already declares another licence.
+    required: false
+    default: ""
   dry-run:
     description: "Only check and report the planned changes"
     required: false

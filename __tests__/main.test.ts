@@ -220,6 +220,66 @@ describe('main.ts', () => {
     expect(committed()).toBe(false);
   });
 
+  it('adds a missing licence', async () => {
+    setInputs({ license: 'CC-BY-4.0' });
+    const write = (file: string, text: string) =>
+      writeFileSync(join(dir, file), text);
+    write(
+      'corpus.xml',
+      read('corpus.xml').replace(/<availability>[\s\S]*<\/availability>/, '')
+    );
+    write('CITATION.cff', read('CITATION.cff').replace(/^license:.*\n/m, ''));
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(read('LICENSE')).toMatch(/^Attribution 4.0 International/m);
+    expect(read('corpus.xml')).toContain(
+      '<licence target="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</licence>'
+    );
+    expect(read('CITATION.cff')).toMatch(/\nlicense: 'CC-BY-4.0'\n/);
+    expect(exec.exec).toHaveBeenCalledWith(
+      'git',
+      expect.arrayContaining(['add', 'LICENSE', 'corpus.xml'])
+    );
+    expect(summary()).toMatch(/LICENSE: legal code of CC BY 4.0/);
+  });
+
+  it('only reports the licence changes in a dry run', async () => {
+    // ArDraCor has CC0 with an outdated URL and no LICENSE file
+    setInputs({ license: 'CC0-1.0', 'dry-run': 'true' });
+    const before = read('corpus.xml');
+
+    await run();
+
+    expect(core.setFailed).not.toHaveBeenCalled();
+    expect(read('corpus.xml')).toBe(before);
+    expect(summary()).toMatch(
+      /corpus.xml: licence CC0 1.0 \(https:\/\/creativecommons.org\/publicdomain\/zero\/1.0\/\)/
+    );
+    expect(summary()).toMatch(/LICENSE: legal code of CC0 1.0/);
+  });
+
+  it('does not change an existing licence', async () => {
+    setInputs({ license: 'CC-BY-4.0' });
+    const before = read('corpus.xml');
+
+    await run();
+
+    expect(core.setFailed).toHaveBeenCalled();
+    expect(summary()).toMatch(/corpus.xml already declares CC0-1.0/);
+    expect(read('corpus.xml')).toBe(before);
+    expect(committed()).toBe(false);
+  });
+
+  it('fails on an invalid license', async () => {
+    setInputs({ license: 'GPL-3.0' });
+    await run();
+    expect(core.setFailed).toHaveBeenCalledWith(
+      expect.stringMatching(/Invalid license "GPL-3.0", use one of CC0-1.0/)
+    );
+  });
+
   it('rejects a version that skips versions', async () => {
     setTags('1.0.0');
     setInputs({ version: '1.5.0' });

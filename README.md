@@ -43,6 +43,19 @@ on:
       concept-doi:
         description: 'Concept DOI from Zenodo (for the first stable release)'
         required: false
+      license:
+        description: 'Licence to add where it is missing'
+        type: choice
+        options:
+          [
+            none,
+            CC0-1.0,
+            CC-BY-4.0,
+            CC-BY-SA-4.0,
+            CC-BY-NC-4.0,
+            CC-BY-NC-SA-4.0,
+          ]
+        default: none
       dry-run:
         description: 'Only check and show the planned changes'
         type: boolean
@@ -67,6 +80,7 @@ jobs:
           version: ${{ inputs.version }}
           bump: ${{ inputs.bump }}
           concept-doi: ${{ inputs.concept-doi }}
+          license: ${{ inputs.license }}
           dry-run: ${{ inputs.dry-run }}
 ```
 
@@ -82,6 +96,7 @@ GitHub Actions.
 | `version`      | Version to release, bare SemVer like `1.2.0` or `2.0.0-rc.1` | (automatic)    |
 | `bump`         | `auto`, `patch`, `minor` or `major`                          | `auto`         |
 | `concept-doi`  | Concept DOI from Zenodo, with or without `https://doi.org/`  |                |
+| `license`      | Licence to add where it is missing, see [Licence](#licence)  | (no change)    |
 | `dry-run`      | Only check and report the planned changes                    | `false`        |
 | `github-token` | Token for creating the draft release                         | `github.token` |
 
@@ -159,6 +174,22 @@ at the last space into given and family names, with a warning. For names like
 Affiliations and keywords other than the defaults can be added to the created
 file afterwards.
 
+## Licence
+
+With the `license` input the action adds a licence wherever it is missing:
+
+- a `LICENSE` file with the legal code (from [licenses/](licenses/)),
+- `<licence target="…">` in the `availability` of the `publicationStmt` in
+  `corpus.xml`, which is also corrected to the canonical URL, e.g.
+  `https://creativecommons.org/publicdomain/zero/1.0/` for CC0,
+- `license` in `CITATION.cff` and `.zenodo.json`.
+
+The licences in use in DraCor corpora can be chosen: `CC0-1.0`, `CC-BY-4.0`,
+`CC-BY-SA-4.0`, `CC-BY-NC-4.0` and `CC-BY-NC-SA-4.0`. The input only adds a
+missing licence. If any of these files already declares a different licence, the
+release fails, since changing the licence of a published corpus should be a
+deliberate change by hand.
+
 ## Checks
 
 The action fails with a list of errors if any of these checks fail:
@@ -180,6 +211,13 @@ The action fails with a list of errors if any of these checks fail:
   - has a license matching the licence in `corpus.xml`
   - has a `language` matching one of the languages in the `langUsage` of
     `corpus.xml`, if both give one (`deu` matches `de`, `dan` matches `da-NO`)
+- `LICENSE` (or `LICENSE.md`, `LICENSE.txt`, `COPYING`), if present
+  - is not the legal code of a licence other than the one in `corpus.xml`.
+    Creative Commons legal codes are recognised by their heading, like
+    `Attribution 4.0 International`; a file that is not recognised, e.g. a short
+    notice, only gives a warning
+- `license`
+  - does not differ from a licence already declared in one of the files
 - `concept-doi`
   - is a DOI, does not differ from a DOI already in `corpus.xml`
   - is a concept DOI and not the DOI of a single version (checked with the

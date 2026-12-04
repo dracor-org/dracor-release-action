@@ -3,7 +3,7 @@ import * as os from "os";
 import os$1, { EOL } from "os";
 import * as crypto from "crypto";
 import * as fs from "fs";
-import { constants, existsSync, promises, readFileSync, writeFileSync } from "fs";
+import { constants, existsSync, promises, readFileSync, readdirSync, writeFileSync } from "fs";
 import * as path from "path";
 import * as events from "events";
 import { StringDecoder } from "string_decoder";
@@ -44735,24 +44735,81 @@ function escapeXml(s) {
 */
 function setCorpusDoi(xml, doi) {
 	const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
-	const start = xml.search(/<publicationStmt[\s>]/);
-	const end = xml.indexOf("</publicationStmt>", start);
-	if (start < 0 || end < 0) throw new Error("No publicationStmt found in corpus.xml");
+	const { start, end } = publicationStmt(xml);
 	const pub = xml.slice(start, end);
 	const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
 	if (existing.test(pub)) return xml.slice(0, start) + pub.replace(existing, idno) + xml.slice(end);
-	const eol = xml.includes("\r\n") ? "\r\n" : "\n";
-	const nameIdno = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
-	nameIdno.lastIndex = start;
-	let m;
-	while ((m = nameIdno.exec(xml)) && m.index < end) {
-		const attrs = m[2] ?? "";
-		if (!/\btype=/.test(attrs) || /\btype="URI"/.test(attrs)) {
-			const pos = m.index + m[0].length;
-			return `${xml.slice(0, pos)}${eol}${m[1]}${idno}${xml.slice(pos)}`;
-		}
+	const m = nameIdno(xml, start, end);
+	if (!m) throw new Error("No idno with the corpus name found in corpus.xml");
+	const pos = m.index + m[0].length;
+	return `${xml.slice(0, pos)}${lineEnding$1(xml)}${m[1]}${idno}${xml.slice(pos)}`;
+}
+/**
+* Set the licence in the availability of the publicationStmt of corpus.xml.
+* Like setCorpusDoi this is a text edit. An existing licence element only gets
+* the new target, keeping its content; otherwise the licence is added to the
+* availability, which is added at the end of the publicationStmt if missing.
+*/
+function setCorpusLicence(xml, url, label) {
+	const target = `target="${escapeXml(url).replace(/"/g, "&quot;")}"`;
+	const licence = `<licence ${target}>${escapeXml(label)}</licence>`;
+	const { start, end } = publicationStmt(xml);
+	const pub = xml.slice(start, end);
+	const splice = (from, to, text) => xml.slice(0, start + from) + text + xml.slice(start + to);
+	const startTag = (name) => new RegExp(`<${name}(\\s[^>]*?)?(/?)>`).exec(pub);
+	const existing = startTag("licence");
+	if (existing) {
+		const attrs = existing[1] ?? "";
+		const re = /(\s)target\s*=\s*("[^"]*"|'[^']*')/;
+		const newAttrs = re.test(attrs) ? attrs.replace(re, (_, space) => space + target) : `${attrs} ${target}`;
+		return splice(existing.index, existing.index + existing[0].length, `<licence${newAttrs}${existing[2]}>`);
 	}
-	throw new Error("No idno with the corpus name found in corpus.xml");
+	const eol = lineEnding$1(xml);
+	const pubIndent = indentAt(xml, start) ?? "";
+	const childIndent = (pos) => (pos !== void 0 ? indentAt(xml, pos) : null) ?? nameIdno(xml, start, end)?.[1] ?? `${pubIndent}  `;
+	const stepOf = (indent) => indent.length > pubIndent.length && indent.startsWith(pubIndent) ? indent.slice(pubIndent.length) : "  ";
+	const availability = startTag("availability");
+	if (availability) {
+		const indent = childIndent(start + availability.index);
+		const inner = `${eol}${indent}${stepOf(indent)}${licence}`;
+		const from = availability.index;
+		const to = from + availability[0].length;
+		const attrs = availability[1] ?? "";
+		return availability[2] ? splice(from, to, `<availability${attrs}>${inner}${eol}${indent}</availability>`) : splice(to, to, inner);
+	}
+	const lineStart = xml.lastIndexOf("\n", end) + 1;
+	if (lineStart > start && /^[ \t]*$/.test(xml.slice(lineStart, end))) {
+		const indent = childIndent();
+		const block = `${indent}<availability>${eol}${indent}${stepOf(indent)}${licence}${eol}${indent}</availability>${eol}`;
+		return xml.slice(0, lineStart) + block + xml.slice(lineStart);
+	}
+	return splice(end - start, end - start, `<availability>${licence}</availability>`);
+}
+function indentAt(xml, pos) {
+	const before = xml.slice(xml.lastIndexOf("\n", pos - 1) + 1, pos);
+	return /^[ \t]*$/.test(before) ? before : null;
+}
+function lineEnding$1(xml) {
+	return xml.includes("\r\n") ? "\r\n" : "\n";
+}
+function publicationStmt(xml) {
+	const start = xml.search(/<publicationStmt[\s>]/);
+	const end = xml.indexOf("</publicationStmt>", start);
+	if (start < 0 || end < 0) throw new Error("No publicationStmt found in corpus.xml");
+	return {
+		start,
+		end
+	};
+}
+function nameIdno(xml, start, end) {
+	const re = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
+	re.lastIndex = start;
+	let m;
+	while ((m = re.exec(xml)) && m.index < end) {
+		const attrs = m[2] ?? "";
+		if (!/\btype=/.test(attrs) || /\btype="URI"/.test(attrs)) return m;
+	}
+	return null;
 }
 /**
 * Map a licence URL to an SPDX identifier, as used in CITATION.cff.
@@ -46576,14 +46633,16 @@ function createCitation(corpus, repository) {
 	};
 }
 /**
-* Set version, release date and optionally the concept DOI in CITATION.cff.
-* The values are replaced in the text, so comments and formatting are
-* preserved. Commented-out fields from the template that are set here are
-* removed.
+* Set version, release date and optionally the concept DOI and a missing
+* license in CITATION.cff. The values are replaced in the text, so comments
+* and formatting are preserved. Commented-out fields from the template that
+* are set here are removed.
 */
 function updateCitation(text, update) {
 	let source = text.replace(/^#\s*(version|date-released):.*\r?\n?/gm, "");
+	if (update.license) source = source.replace(/^#\s*license:.*\r?\n?/gm, "");
 	if (update.doi) source = source.replace(/^[ \t]*#\s*- type: doi[ \t]*\r?\n[ \t]*#\s*value:.*\r?\n?/m, "");
+	if (update.license && !parse(source).has("license")) source = setValue(source, "license", update.license);
 	source = setValue(source, "version", update.version, "date-released");
 	source = setValue(source, "date-released", update.date);
 	if (update.doi) {
@@ -46641,6 +46700,100 @@ async function checkConceptDoi(doi, fetchFn = fetch) {
 			reason: e.message
 		};
 	}
+}
+// src/license.ts
+/**
+* The licences that can be chosen with the `license` input, keyed by SPDX id.
+* Their legal codes are in licenses/ at the root of the repository.
+*/
+const LICENSES = {
+	"CC0-1.0": {
+		url: "https://creativecommons.org/publicdomain/zero/1.0/",
+		label: "CC0 1.0",
+		zenodo: "cc0-1.0"
+	},
+	"CC-BY-4.0": {
+		url: "https://creativecommons.org/licenses/by/4.0/",
+		label: "CC BY 4.0",
+		zenodo: "cc-by-4.0"
+	},
+	"CC-BY-SA-4.0": {
+		url: "https://creativecommons.org/licenses/by-sa/4.0/",
+		label: "CC BY-SA 4.0",
+		zenodo: "cc-by-sa-4.0"
+	},
+	"CC-BY-NC-4.0": {
+		url: "https://creativecommons.org/licenses/by-nc/4.0/",
+		label: "CC BY-NC 4.0",
+		zenodo: "cc-by-nc-4.0"
+	},
+	"CC-BY-NC-SA-4.0": {
+		url: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+		label: "CC BY-NC-SA 4.0",
+		zenodo: "cc-by-nc-sa-4.0"
+	}
+};
+/**
+* Read the legal code of a licence from licenses/. The path is relative to
+* this module, which resolves from both src/ and the bundled dist/index.js.
+*/
+function licenseText(id) {
+	return readFileSync(new URL(`../licenses/${id}.txt`, import.meta.url), "utf-8");
+}
+/**
+* Recognise a Creative Commons legal code by its heading and return the SPDX
+* id, e.g. "Attribution-NonCommercial 3.0 Unported" gives CC-BY-NC-3.0.
+* The heading may be marked up as Markdown. Returns null for any other text.
+*/
+function licenseOfText(text) {
+	const head = text.slice(0, 2e3);
+	if (/CC0 1\.0 Universal/.test(head)) return "CC0-1.0";
+	const m = head.match(/^[\s#*_]*Attribution(-NonCommercial)?(-NoDeriv(?:s|atives))?(-ShareAlike)? (\d\.\d)\b/m);
+	if (!m) return null;
+	return "CC-BY" + (m[1] ? "-NC" : "") + (m[2] ? "-ND" : "") + (m[3] ? "-SA" : "") + `-${m[4]}`;
+}
+/**
+* The <licence> element for corpus.xml for an SPDX id, also for Creative
+* Commons licences that cannot be chosen with the `license` input, e.g.
+* CC-BY-NC-3.0. Returns null for other ids.
+*/
+function licenceElement(id) {
+	let url = LICENSES[id]?.url;
+	let label = LICENSES[id]?.label;
+	const m = id.match(/^CC-(BY(?:-NC)?(?:-ND)?(?:-SA)?)-(\d\.\d)$/);
+	if (!url && m) {
+		url = `https://creativecommons.org/licenses/${m[1].toLowerCase()}/${m[2]}/`;
+		label = `CC ${m[1]} ${m[2]}`;
+	}
+	return url ? `<licence target="${url}">${label}</licence>` : null;
+}
+/**
+* Find the licence file of the repository in the given directory.
+*/
+function findLicenseFile(dir = ".") {
+	const name = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f.name)).map((f) => f.name).sort()[0];
+	return name ? {
+		name,
+		text: readFileSync(`${dir}/${name}`, "utf-8")
+	} : null;
+}
+/**
+* Check that no file declares a licence other than the one chosen with the
+* `license` input. The input only adds a missing licence, it never changes
+* one. Returns a list of errors.
+*/
+function checkLicenseInput(id, corpus, citation, zenodo, licenseFile) {
+	const errors = [];
+	const differs = (file, other) => errors.push(`license: ${file} already declares ${other}. The license input only adds a missing licence; change an existing one by hand.`);
+	if (corpus.licence) {
+		const spdx = licenceToSpdx(corpus.licence.target);
+		if (spdx !== id) differs("corpus.xml", spdx ?? `the licence ${corpus.licence.target}`);
+	}
+	for (const l of citation?.licenses ?? []) if (l.toLowerCase() !== id.toLowerCase()) differs("CITATION.cff", l);
+	if (zenodo?.license && zenodo.license.toLowerCase() !== LICENSES[id].zenodo && zenodo.license.toLowerCase() !== id.toLowerCase()) differs(".zenodo.json", zenodo.license);
+	const fileId = licenseFile ? licenseOfText(licenseFile.text) : null;
+	if (licenseFile && fileId && fileId !== id) differs(licenseFile.name, fileId);
+	return errors;
 }
 // src/checks.ts
 /**
@@ -46709,6 +46862,14 @@ async function checkMetadata(corpus, citation, zenodo, options) {
 	if (!doi && !options.prerelease) {
 		const hint = cffZenodoDois.length ? ` CITATION.cff has ${cffZenodoDois.join(", ")}; if that is the concept DOI, run the release again with it as concept-doi.` : " Get the concept DOI (\"Cite all versions\") from the Zenodo record of the previous release and run the release again with it as concept-doi.";
 		(options.requireDoi ? errors : warnings).push(`No concept DOI in corpus.xml.${hint}`);
+	}
+	const corpusSpdx = licenceToSpdx(corpus.licence?.target ?? null);
+	if (options.licenseFile) {
+		const { name, text } = options.licenseFile;
+		const fileSpdx = licenseOfText(text);
+		if (fileSpdx && corpusSpdx && fileSpdx !== corpusSpdx) errors.push(`${name} is the legal code of ${fileSpdx}, but corpus.xml declares ${corpusSpdx}.`);
+		else if (!fileSpdx && corpusSpdx) warnings.push(`${name} could not be recognised as the legal code of ${corpusSpdx} declared in corpus.xml. Check that it is.` + (corpusSpdx in LICENSES ? ` To use the standard text, delete it and run the release with license: ${corpusSpdx}.` : ""));
+		else if (fileSpdx && !corpus.licence) errors.push(`${name} is the legal code of ${fileSpdx}, but corpus.xml declares no licence. ` + (fileSpdx in LICENSES ? `Run the release with license: ${fileSpdx}.` : `Add ${licenceElement(fileSpdx) ?? "a <licence>"} to the <availability> in the <publicationStmt> of corpus.xml.`));
 	}
 	if (!citation) {
 		if (!options.citationMissingReported) errors.push("CITATION.cff is missing. Copy it from https://github.com/dracor-org/newdracor and adjust it.");
@@ -48591,12 +48752,14 @@ function readZenodo(text) {
 	};
 }
 /**
-* Set version and publication date in .zenodo.json, keeping its indentation.
+* Set version, publication date and a missing license in .zenodo.json,
+* keeping its indentation.
 */
 function updateZenodo(text, update) {
 	const data = JSON.parse(text);
 	data.version = update.version;
 	data.publication_date = update.date;
+	if (update.license && !data.license) data.license = update.license;
 	const indent = text.match(/^[{[]\r?\n([ \t]+)/)?.[1] ?? 2;
 	return JSON.stringify(data, null, indent) + "\n";
 }
@@ -48604,6 +48767,7 @@ function updateZenodo(text, update) {
 const CORPUS = "corpus.xml";
 const CITATION = "CITATION.cff";
 const ZENODO = ".zenodo.json";
+const LICENSE = "LICENSE";
 const BUMPS = [
 	"auto",
 	"patch",
@@ -48613,10 +48777,13 @@ const BUMPS = [
 function getInputs() {
 	const bump = getInput("bump") || "auto";
 	if (!BUMPS.includes(bump)) throw new Error(`Invalid bump "${bump}", use one of ${BUMPS.join(", ")}`);
+	const license = getInput("license").trim().replace(/^none$/i, "");
+	if (license && !(license in LICENSES)) throw new Error(`Invalid license "${license}", use one of ${Object.keys(LICENSES).join(", ")}`);
 	return {
 		version: getInput("version").trim(),
 		bump,
 		doi: getInput("concept-doi"),
+		license,
 		dryRun: /^(true|yes|1)$/i.test(getInput("dry-run")),
 		token: getInput("github-token", { required: true })
 	};
@@ -48675,25 +48842,52 @@ async function run() {
 			});
 			if (data.commit.sha !== context.sha) errors.push(`${branch} has changed since the workflow was started. Run it again.`);
 		}
-		const corpusText = read(CORPUS);
+		const corpusOriginal = read(CORPUS);
 		let citationText = read(CITATION);
 		const zenodoText = read(ZENODO);
-		if (corpusText === null) throw new Error(`${CORPUS} not found`);
-		const corpus = readCorpus(corpusText);
+		if (corpusOriginal === null) throw new Error(`${CORPUS} not found`);
+		let corpusText = corpusOriginal;
+		let corpus = readCorpus(corpusText);
+		let citation = parseFile(citationText, readCitation, errors);
+		const zenodo = parseFile(zenodoText, readZenodo, errors);
+		let licenseFile = findLicenseFile();
+		const changes = [];
+		const license = inputs.license ? LICENSES[inputs.license] : null;
+		let licenseAdded = false;
+		if (license) {
+			const licenseErrors = checkLicenseInput(inputs.license, corpus, citation, zenodo, licenseFile);
+			errors.push(...licenseErrors);
+			if (!licenseErrors.length) {
+				if (corpus.licence?.target !== license.url) {
+					corpusText = setCorpusLicence(corpusText, license.url, license.label);
+					corpus = readCorpus(corpusText);
+					changes.push(`${CORPUS}: licence ${license.label} (${license.url})`);
+				}
+				if (!licenseFile) {
+					licenseFile = {
+						name: LICENSE,
+						text: licenseText(inputs.license)
+					};
+					licenseAdded = true;
+					changes.push(`${LICENSE}: legal code of ${license.label}`);
+				}
+			}
+		}
 		const citationCreated = citationText === null;
 		if (citationCreated) {
 			const created = createCitation(corpus, repository);
 			errors.push(...created.errors);
 			warnings.push(...created.warnings);
 			citationText = created.text;
+			citation = parseFile(citationText, readCitation, errors);
 		}
-		const citation = parseFile(citationText, readCitation, errors);
-		const result = await checkMetadata(corpus, citation, parseFile(zenodoText, readZenodo, errors), {
+		const result = await checkMetadata(corpus, citation, zenodo, {
 			repository,
 			doiInput: inputs.doi,
 			requireDoi: !prerelease && latest !== null && isPrerelease(latest),
 			prerelease,
-			citationMissingReported: citationCreated
+			citationMissingReported: citationCreated,
+			licenseFile
 		});
 		errors.push(...result.errors);
 		warnings.push(...result.warnings);
@@ -48704,7 +48898,7 @@ async function run() {
 			dryRun: inputs.dryRun,
 			errors,
 			warnings,
-			changes: [],
+			changes,
 			doi: result.doi,
 			citationCreated
 		};
@@ -48722,21 +48916,25 @@ async function run() {
 			files.set(CITATION, updateCitation(citationText, {
 				version,
 				date,
-				doi
+				doi,
+				license: inputs.license || void 0
 			}));
-			summary.changes.push(`${CITATION}: ` + (citationCreated ? `created from ${CORPUS}, ` : "") + `version ${version}, date-released ${date}` + (doi && !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase()) ? `, DOI ${doi}` : ""));
+			summary.changes.push(`${CITATION}: ` + (citationCreated ? `created from ${CORPUS}, ` : "") + `version ${version}, date-released ${date}` + (doi && !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase()) ? `, DOI ${doi}` : "") + (license && !citation?.licenses.length ? `, license ${inputs.license}` : ""));
 		}
 		if (doi && !corpus.dois.some((d) => d.value.toLowerCase() === doi.toLowerCase())) {
-			files.set(CORPUS, setCorpusDoi(corpusText, doi));
+			corpusText = setCorpusDoi(corpusText, doi);
 			summary.changes.push(`${CORPUS}: concept DOI ${doi}`);
 		}
+		if (corpusText !== corpusOriginal) files.set(CORPUS, corpusText);
 		if (zenodoText !== null) {
 			files.set(ZENODO, updateZenodo(zenodoText, {
 				version,
-				date
+				date,
+				license: license?.zenodo
 			}));
-			summary.changes.push(`${ZENODO}: version ${version}, publication_date ${date}`);
+			summary.changes.push(`${ZENODO}: version ${version}, publication_date ${date}` + (license && !zenodo?.data.license ? `, license ${license.zenodo}` : ""));
 		}
+		if (licenseAdded && licenseFile) files.set(LICENSE, licenseFile.text);
 		setOutput("version", version);
 		setOutput("prerelease", String(prerelease));
 		if (inputs.dryRun) {

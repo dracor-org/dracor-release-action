@@ -153,12 +153,7 @@ function escapeXml(s: string): string {
  */
 export function setCorpusDoi(xml: string, doi: string): string {
   const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
-
-  const start = xml.search(/<publicationStmt[\s>]/);
-  const end = xml.indexOf('</publicationStmt>', start);
-  if (start < 0 || end < 0) {
-    throw new Error('No publicationStmt found in corpus.xml');
-  }
+  const { start, end } = publicationStmt(xml);
 
   // only replace a DOI in the publicationStmt, not one of a cited source
   const pub = xml.slice(start, end);
@@ -167,18 +162,128 @@ export function setCorpusDoi(xml: string, doi: string): string {
     return xml.slice(0, start) + pub.replace(existing, idno) + xml.slice(end);
   }
 
-  const eol = xml.includes('\r\n') ? '\r\n' : '\n';
-  const nameIdno = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
-  nameIdno.lastIndex = start;
+  const m = nameIdno(xml, start, end);
+  if (!m) {
+    throw new Error('No idno with the corpus name found in corpus.xml');
+  }
+  const pos = m.index + m[0].length;
+  return `${xml.slice(0, pos)}${lineEnding(xml)}${m[1]}${idno}${xml.slice(pos)}`;
+}
+
+/**
+ * Set the licence in the availability of the publicationStmt of corpus.xml.
+ * Like setCorpusDoi this is a text edit. An existing licence element only gets
+ * the new target, keeping its content; otherwise the licence is added to the
+ * availability, which is added at the end of the publicationStmt if missing.
+ */
+export function setCorpusLicence(
+  xml: string,
+  url: string,
+  label: string
+): string {
+  const target = `target="${escapeXml(url).replace(/"/g, '&quot;')}"`;
+  const licence = `<licence ${target}>${escapeXml(label)}</licence>`;
+  const { start, end } = publicationStmt(xml);
+  const pub = xml.slice(start, end);
+  const splice = (from: number, to: number, text: string) =>
+    xml.slice(0, start + from) + text + xml.slice(start + to);
+
+  // start tags, also self-closing; group 1 are the attributes
+  const startTag = (name: string) =>
+    new RegExp(`<${name}(\\s[^>]*?)?(/?)>`).exec(pub);
+
+  const existing = startTag('licence');
+  if (existing) {
+    const attrs = existing[1] ?? '';
+    const re = /(\s)target\s*=\s*("[^"]*"|'[^']*')/;
+    const newAttrs = re.test(attrs)
+      ? attrs.replace(re, (_, space: string) => space + target)
+      : `${attrs} ${target}`;
+    return splice(
+      existing.index,
+      existing.index + existing[0].length,
+      `<licence${newAttrs}${existing[2]}>`
+    );
+  }
+
+  // indentation of the children of publicationStmt and one level below
+  const eol = lineEnding(xml);
+  const pubIndent = indentAt(xml, start) ?? '';
+  const childIndent = (pos?: number) =>
+    (pos !== undefined ? indentAt(xml, pos) : null) ??
+    nameIdno(xml, start, end)?.[1] ??
+    `${pubIndent}  `;
+  const stepOf = (indent: string) =>
+    indent.length > pubIndent.length && indent.startsWith(pubIndent)
+      ? indent.slice(pubIndent.length)
+      : '  ';
+
+  const availability = startTag('availability');
+  if (availability) {
+    const indent = childIndent(start + availability.index);
+    const inner = `${eol}${indent}${stepOf(indent)}${licence}`;
+    const from = availability.index;
+    const to = from + availability[0].length;
+    const attrs = availability[1] ?? '';
+    return availability[2]
+      ? splice(
+          from,
+          to,
+          `<availability${attrs}>${inner}${eol}${indent}</availability>`
+        )
+      : splice(to, to, inner);
+  }
+
+  const lineStart = xml.lastIndexOf('\n', end) + 1;
+  if (lineStart > start && /^[ \t]*$/.test(xml.slice(lineStart, end))) {
+    const indent = childIndent();
+    const block =
+      `${indent}<availability>${eol}${indent}${stepOf(indent)}${licence}` +
+      `${eol}${indent}</availability>${eol}`;
+    return xml.slice(0, lineStart) + block + xml.slice(lineStart);
+  }
+  return splice(
+    end - start,
+    end - start,
+    `<availability>${licence}</availability>`
+  );
+}
+
+// the indentation before pos if it starts its line, otherwise null
+function indentAt(xml: string, pos: number): string | null {
+  const before = xml.slice(xml.lastIndexOf('\n', pos - 1) + 1, pos);
+  return /^[ \t]*$/.test(before) ? before : null;
+}
+
+function lineEnding(xml: string): string {
+  return xml.includes('\r\n') ? '\r\n' : '\n';
+}
+
+function publicationStmt(xml: string): { start: number; end: number } {
+  const start = xml.search(/<publicationStmt[\s>]/);
+  const end = xml.indexOf('</publicationStmt>', start);
+  if (start < 0 || end < 0) {
+    throw new Error('No publicationStmt found in corpus.xml');
+  }
+  return { start, end };
+}
+
+// the line of the idno with the corpus name; group 1 is its indentation
+function nameIdno(
+  xml: string,
+  start: number,
+  end: number
+): RegExpExecArray | null {
+  const re = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
+  re.lastIndex = start;
   let m;
-  while ((m = nameIdno.exec(xml)) && m.index < end) {
+  while ((m = re.exec(xml)) && m.index < end) {
     const attrs = m[2] ?? '';
     if (!/\btype=/.test(attrs) || /\btype="URI"/.test(attrs)) {
-      const pos = m.index + m[0].length;
-      return `${xml.slice(0, pos)}${eol}${m[1]}${idno}${xml.slice(pos)}`;
+      return m;
     }
   }
-  throw new Error('No idno with the corpus name found in corpus.xml');
+  return null;
 }
 
 /**

@@ -31,15 +31,19 @@ export function readZenodo(text: string): ZenodoInfo {
 }
 
 /**
- * Set version and publication date in .zenodo.json, keeping its indentation.
+ * Set version, publication date and a missing license in .zenodo.json,
+ * keeping its indentation.
  */
 export function updateZenodo(
   text: string,
-  update: { version: string; date: string }
+  update: { version: string; date: string; license?: string }
 ): string {
   const data = JSON.parse(text);
   data.version = update.version;
   data.publication_date = update.date;
+  if (update.license && !data.license) {
+    data.license = update.license;
+  }
   const indent = text.match(/^[{[]\r?\n([ \t]+)/)?.[1] ?? 2;
   return JSON.stringify(data, null, indent) + '\n';
 }

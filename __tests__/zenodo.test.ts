@@ -14,6 +14,17 @@ describe('zenodo', () => {
     );
   });
 
+  it('adds a missing license but keeps an existing one', () => {
+    const update = { version: '1.0.0', date: '2026-12-03', license: 'cc0-1.0' };
+    expect(JSON.parse(updateZenodo('{}', update)).license).toBe('cc0-1.0');
+    expect(JSON.parse(updateZenodo('{"license": null}', update)).license).toBe(
+      'cc0-1.0'
+    );
+    expect(
+      JSON.parse(updateZenodo('{"license": "cc-by-4.0"}', update)).license
+    ).toBe('cc-by-4.0');
+  });
+
   it('rejects invalid JSON', () => {
     expect(() => readZenodo('{')).toThrow(/not valid JSON/);
   });

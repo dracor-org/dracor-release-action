@@ -9,7 +9,13 @@ import {
   readCitation,
   updateCitation,
 } from './citation.js';
-import { readCorpus, setCorpusDoi } from './corpus.js';
+import { readCorpus, setCorpusDoi, setCorpusLicence } from './corpus.js';
+import {
+  checkLicenseInput,
+  findLicenseFile,
+  LICENSES,
+  licenseText,
+} from './license.js';
 import { formatSummary, SummaryData } from './summary.js';
 import {
   Bump,
@@ -24,6 +30,7 @@ import { readZenodo, updateZenodo, ZenodoInfo } from './zenodo.js';
 const CORPUS = 'corpus.xml';
 const CITATION = 'CITATION.cff';
 const ZENODO = '.zenodo.json';
+const LICENSE = 'LICENSE';
 
 const BUMPS = ['auto', 'patch', 'minor', 'major'];
 
@@ -32,10 +39,22 @@ function getInputs() {
   if (!BUMPS.includes(bump)) {
     throw new Error(`Invalid bump "${bump}", use one of ${BUMPS.join(', ')}`);
   }
+  // "none" lets a workflow offer the licences as a choice
+  const license = core
+    .getInput('license')
+    .trim()
+    .replace(/^none$/i, '');
+  if (license && !(license in LICENSES)) {
+    throw new Error(
+      `Invalid license "${license}", use one of ` +
+        `${Object.keys(LICENSES).join(', ')}`
+    );
+  }
   return {
     version: core.getInput('version').trim(),
     bump: bump as Bump,
     doi: core.getInput('concept-doi'),
+    license,
     dryRun: /^(true|yes|1)$/i.test(core.getInput('dry-run')),
     token: core.getInput('github-token', { required: true }),
   };
@@ -129,13 +148,44 @@ export async function run(): Promise<void> {
 
     // check metadata
 
-    const corpusText = read(CORPUS);
+    const corpusOriginal = read(CORPUS);
     let citationText = read(CITATION);
     const zenodoText = read(ZENODO);
-    if (corpusText === null) {
+    if (corpusOriginal === null) {
       throw new Error(`${CORPUS} not found`);
     }
-    const corpus = readCorpus(corpusText);
+    let corpusText = corpusOriginal;
+    let corpus = readCorpus(corpusText);
+    let citation = parseFile<CitationInfo>(citationText, readCitation, errors);
+    const zenodo = parseFile<ZenodoInfo>(zenodoText, readZenodo, errors);
+    let licenseFile = findLicenseFile();
+    const changes: string[] = [];
+
+    // add a missing licence; the checks below then see the result
+    const license = inputs.license ? LICENSES[inputs.license] : null;
+    let licenseAdded = false;
+    if (license) {
+      const licenseErrors = checkLicenseInput(
+        inputs.license,
+        corpus,
+        citation,
+        zenodo,
+        licenseFile
+      );
+      errors.push(...licenseErrors);
+      if (!licenseErrors.length) {
+        if (corpus.licence?.target !== license.url) {
+          corpusText = setCorpusLicence(corpusText, license.url, license.label);
+          corpus = readCorpus(corpusText);
+          changes.push(`${CORPUS}: licence ${license.label} (${license.url})`);
+        }
+        if (!licenseFile) {
+          licenseFile = { name: LICENSE, text: licenseText(inputs.license) };
+          licenseAdded = true;
+          changes.push(`${LICENSE}: legal code of ${license.label}`);
+        }
+      }
+    }
 
     // create CITATION.cff from corpus.xml if there is none, so that it goes
     // through the same checks as an existing one
@@ -145,13 +195,8 @@ export async function run(): Promise<void> {
       errors.push(...created.errors);
       warnings.push(...created.warnings);
       citationText = created.text;
+      citation = parseFile<CitationInfo>(citationText, readCitation, errors);
     }
-    const citation = parseFile<CitationInfo>(
-      citationText,
-      readCitation,
-      errors
-    );
-    const zenodo = parseFile<ZenodoInfo>(zenodoText, readZenodo, errors);
 
     const result = await checkMetadata(corpus, citation, zenodo, {
       repository,
@@ -160,6 +205,7 @@ export async function run(): Promise<void> {
       prerelease,
       // createCitation has already reported why it could not create the file
       citationMissingReported: citationCreated,
+      licenseFile,
     });
     errors.push(...result.errors);
     warnings.push(...result.warnings);
@@ -171,7 +217,7 @@ export async function run(): Promise<void> {
       dryRun: inputs.dryRun,
       errors,
       warnings,
-      changes: [],
+      changes,
       doi: result.doi,
       citationCreated,
     };
@@ -190,7 +236,15 @@ export async function run(): Promise<void> {
     const files = new Map<string, string>();
 
     if (citationText !== null) {
-      files.set(CITATION, updateCitation(citationText, { version, date, doi }));
+      files.set(
+        CITATION,
+        updateCitation(citationText, {
+          version,
+          date,
+          doi,
+          license: inputs.license || undefined,
+        })
+      );
       summary.changes.push(
         `${CITATION}: ` +
           (citationCreated ? `created from ${CORPUS}, ` : '') +
@@ -198,6 +252,9 @@ export async function run(): Promise<void> {
           (doi &&
           !citation?.dois.some((d) => d.toLowerCase() === doi.toLowerCase())
             ? `, DOI ${doi}`
+            : '') +
+          (license && !citation?.licenses.length
+            ? `, license ${inputs.license}`
             : '')
       );
     }
@@ -205,14 +262,27 @@ export async function run(): Promise<void> {
       doi &&
       !corpus.dois.some((d) => d.value.toLowerCase() === doi.toLowerCase())
     ) {
-      files.set(CORPUS, setCorpusDoi(corpusText, doi));
+      corpusText = setCorpusDoi(corpusText, doi);
       summary.changes.push(`${CORPUS}: concept DOI ${doi}`);
     }
+    if (corpusText !== corpusOriginal) {
+      files.set(CORPUS, corpusText);
+    }
     if (zenodoText !== null) {
-      files.set(ZENODO, updateZenodo(zenodoText, { version, date }));
-      summary.changes.push(
-        `${ZENODO}: version ${version}, publication_date ${date}`
+      files.set(
+        ZENODO,
+        updateZenodo(zenodoText, { version, date, license: license?.zenodo })
       );
+      summary.changes.push(
+        `${ZENODO}: version ${version}, publication_date ${date}` +
+          // the same condition as in updateZenodo
+          (license && !zenodo?.data.license
+            ? `, license ${license.zenodo}`
+            : '')
+      );
+    }
+    if (licenseAdded && licenseFile) {
+      files.set(LICENSE, licenseFile.text);
     }
 
     core.setOutput('version', version);

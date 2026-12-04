@@ -1,6 +1,11 @@
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
-import { licenceToSpdx, readCorpus, setCorpusDoi } from '../src/corpus.js';
+import {
+  licenceToSpdx,
+  readCorpus,
+  setCorpusDoi,
+  setCorpusLicence,
+} from '../src/corpus.js';
 
 const fixture = (name: string) =>
   readFileSync(`__fixtures__/corpora/${name}/corpus.xml`, 'utf-8');
@@ -169,6 +174,99 @@ describe('setCorpusDoi', () => {
     expect(() => setCorpusDoi(header(''), '10.5281/zenodo.2')).toThrow(
       /No idno/
     );
+  });
+});
+
+describe('setCorpusLicence', () => {
+  const url = 'https://creativecommons.org/publicdomain/zero/1.0/';
+
+  it('only replaces the target of an existing licence', () => {
+    const before = fixture('ardracor');
+    const xml = setCorpusLicence(before, url, 'CC0 1.0');
+    expect(xml).toBe(
+      before.replace(
+        'https://creativecommons.org/share-your-work/public-domain/cc0/',
+        url
+      )
+    );
+    expect(readCorpus(xml).licence).toEqual({ target: url, text: 'CC0' });
+  });
+
+  it('only changes a self-closing licence', () => {
+    const xml = setCorpusLicence(
+      header(`      <idno>test</idno>
+      <availability><licence target="http://creativecommons.org/publicdomain/zero/1.0/"/><p>Note</p><licence target="https://example.org/">Other</licence></availability>`),
+      url,
+      'CC0 1.0'
+    );
+    expect(xml).toContain(
+      `<availability><licence target="${url}"/><p>Note</p><licence target="https://example.org/">Other</licence></availability>`
+    );
+  });
+
+  it('adds a target to a licence without one', () => {
+    const xml = setCorpusLicence(
+      header(`      <idno>test</idno>
+      <availability><licence xml:lang="en">CC0</licence></availability>`),
+      url,
+      'CC0 1.0'
+    );
+    expect(xml).toContain(
+      `<licence xml:lang="en" target="${url}">CC0</licence>`
+    );
+  });
+
+  it.each(['<availability status="free" />', '<availability/>'])(
+    'expands a self-closing %s',
+    (availability) => {
+      const xml = setCorpusLicence(
+        header(`      <idno>test</idno>\n      ${availability}`),
+        url,
+        'CC0 1.0'
+      );
+      expect(readCorpus(xml).licence?.target).toBe(url);
+      expect(xml.match(/<availability/g)).toHaveLength(1);
+      expect(xml).toContain(
+        `\n        <licence target="${url}">CC0 1.0</licence>\n      </availability>`
+      );
+    }
+  );
+
+  it('does not need a corpus name to indent the licence', () => {
+    const xml = setCorpusLicence(
+      header(`      <publisher>DraCor</publisher>`),
+      url,
+      'CC0 1.0'
+    );
+    expect(xml).toContain(
+      `      <availability>\n        <licence target="${url}">CC0 1.0</licence>\n      </availability>\n    </publicationStmt>`
+    );
+  });
+
+  it('adds the licence to an existing availability', () => {
+    const xml = setCorpusLicence(
+      header(`      <idno>test</idno>
+      <availability status="free">
+        <p>Free.</p>
+      </availability>`),
+      url,
+      'CC0 1.0'
+    );
+    expect(xml).toContain(
+      `<availability status="free">\n        <licence target="${url}">CC0 1.0</licence>\n        <p>Free.</p>`
+    );
+  });
+
+  it('adds an availability with the indentation of the file', () => {
+    const xml = setCorpusLicence(fixture('caldracor'), url, 'CC0 1.0');
+    expect(xml).toContain(
+      '<idno type="repo">https://github.com/dracor-org/caldracor</idno>\n' +
+        '        <availability>\n' +
+        `          <licence target="${url}">CC0 1.0</licence>\n` +
+        '        </availability>\n' +
+        '      </publicationStmt>'
+    );
+    expect(readCorpus(xml).licence?.target).toBe(url);
   });
 });
 

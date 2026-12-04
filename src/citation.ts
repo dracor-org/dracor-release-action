@@ -340,16 +340,21 @@ export interface CitationUpdate {
   version: string;
   date: string;
   doi?: string;
+  // SPDX id, only set if there is no license yet
+  license?: string;
 }
 
 /**
- * Set version, release date and optionally the concept DOI in CITATION.cff.
- * The values are replaced in the text, so comments and formatting are
- * preserved. Commented-out fields from the template that are set here are
- * removed.
+ * Set version, release date and optionally the concept DOI and a missing
+ * license in CITATION.cff. The values are replaced in the text, so comments
+ * and formatting are preserved. Commented-out fields from the template that
+ * are set here are removed.
  */
 export function updateCitation(text: string, update: CitationUpdate): string {
   let source = text.replace(/^#\s*(version|date-released):.*\r?\n?/gm, '');
+  if (update.license) {
+    source = source.replace(/^#\s*license:.*\r?\n?/gm, '');
+  }
   if (update.doi) {
     source = source.replace(
       /^[ \t]*#\s*- type: doi[ \t]*\r?\n[ \t]*#\s*value:.*\r?\n?/m,
@@ -357,6 +362,9 @@ export function updateCitation(text: string, update: CitationUpdate): string {
     );
   }
 
+  if (update.license && !parse(source).has('license')) {
+    source = setValue(source, 'license', update.license);
+  }
   source = setValue(source, 'version', update.version, 'date-released');
   source = setValue(source, 'date-released', update.date);
   if (update.doi) {

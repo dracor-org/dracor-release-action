@@ -41,6 +41,9 @@ but this is a **JavaScript action** (`runs.using: node24`), so the bundled
   ranges of the parsed YAML nodes. `createCitation` writes a new file from
   `corpus.xml` for corpora that have none; `main.ts` then runs it through the
   same checks as an existing one
+- [src/license.ts](src/license.ts) — the licences of the `license` input, their
+  legal codes in [licenses/](licenses/) (read at runtime relative to the module,
+  not bundled) and recognising a LICENSE file by its heading
 - [src/zenodo.ts](src/zenodo.ts), [src/doi.ts](src/doi.ts) — `.zenodo.json` and
   DOI helpers (including the concept DOI check against the Zenodo API)
 - [src/checks.ts](src/checks.ts) — cross-file consistency checks

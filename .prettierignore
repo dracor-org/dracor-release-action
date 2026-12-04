@@ -5,3 +5,4 @@ node_modules/
 coverage/
 __fixtures__/corpora/
 src/schemas/
+licenses/

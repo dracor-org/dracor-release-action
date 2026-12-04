@@ -1,6 +1,12 @@
 import { CitationInfo, validateCitation } from './citation.js';
 import { CorpusInfo, licenceToSpdx } from './corpus.js';
 import { checkConceptDoi, normalizeDoi } from './doi.js';
+import {
+  licenceElement,
+  LicenseFile,
+  LICENSES,
+  licenseOfText,
+} from './license.js';
 import { ZenodoInfo } from './zenodo.js';
 
 export interface CheckResult {
@@ -20,6 +26,8 @@ export interface CheckOptions {
   prerelease: boolean;
   // a missing CITATION.cff has already been reported as error
   citationMissingReported?: boolean;
+  // the licence file of the repository, including one about to be added
+  licenseFile?: LicenseFile | null;
   fetchFn?: typeof fetch;
 }
 
@@ -170,6 +178,40 @@ export async function checkMetadata(
     (options.requireDoi ? errors : warnings).push(
       `No concept DOI in corpus.xml.${hint}`
     );
+  }
+
+  // LICENSE
+
+  const corpusSpdx = licenceToSpdx(corpus.licence?.target ?? null);
+  if (options.licenseFile) {
+    const { name, text } = options.licenseFile;
+    const fileSpdx = licenseOfText(text);
+    if (fileSpdx && corpusSpdx && fileSpdx !== corpusSpdx) {
+      errors.push(
+        `${name} is the legal code of ${fileSpdx}, but corpus.xml declares ` +
+          `${corpusSpdx}.`
+      );
+    } else if (!fileSpdx && corpusSpdx) {
+      // only a clearly different licence is an error, the file may be a
+      // notice or a format whose heading is not recognised
+      warnings.push(
+        `${name} could not be recognised as the legal code of ` +
+          `${corpusSpdx} declared in corpus.xml. Check that it is.` +
+          (corpusSpdx in LICENSES
+            ? ` To use the standard text, delete it and run the release ` +
+              `with license: ${corpusSpdx}.`
+            : '')
+      );
+    } else if (fileSpdx && !corpus.licence) {
+      errors.push(
+        `${name} is the legal code of ${fileSpdx}, but corpus.xml declares ` +
+          `no licence. ` +
+          (fileSpdx in LICENSES
+            ? `Run the release with license: ${fileSpdx}.`
+            : `Add ${licenceElement(fileSpdx) ?? 'a <licence>'} to the ` +
+              `<availability> in the <publicationStmt> of corpus.xml.`)
+      );
+    }
   }
 
   // CITATION.cff
