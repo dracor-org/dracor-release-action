@@ -2,6 +2,7 @@ import { CitationInfo, validateCitation } from './citation.js';
 import { CorpusInfo, licenceToSpdx } from './corpus.js';
 import { checkConceptDoi, normalizeDoi } from './doi.js';
 import {
+  addLicenceHint,
   licenceElement,
   LicenseFile,
   LICENSES,
@@ -28,6 +29,9 @@ export interface CheckOptions {
   citationMissingReported?: boolean;
   // the licence file of the repository, including one about to be added
   licenseFile?: LicenseFile | null;
+  // the license input was given; if corpus.xml still has no licence,
+  // checkLicenseInput has already reported why
+  licenseInput?: boolean;
   fetchFn?: typeof fetch;
 }
 
@@ -183,6 +187,8 @@ export async function checkMetadata(
   // LICENSE
 
   const corpusSpdx = licenceToSpdx(corpus.licence?.target ?? null);
+  const noLicence = !corpus.licence?.target;
+  let noLicenceReported = false;
   if (options.licenseFile) {
     const { name, text } = options.licenseFile;
     const fileSpdx = licenseOfText(text);
@@ -202,7 +208,8 @@ export async function checkMetadata(
               `with license: ${corpusSpdx}.`
             : '')
       );
-    } else if (fileSpdx && !corpus.licence) {
+    } else if (fileSpdx && noLicence) {
+      noLicenceReported = true;
       errors.push(
         `${name} is the legal code of ${fileSpdx}, but corpus.xml declares ` +
           `no licence. ` +
@@ -212,6 +219,16 @@ export async function checkMetadata(
               `<availability> in the <publicationStmt> of corpus.xml.`)
       );
     }
+  }
+  // otherwise a release could reach Zenodo without a licence; createCitation
+  // also needs one, so it has already reported a missing licence
+  if (
+    noLicence &&
+    !noLicenceReported &&
+    !options.licenseInput &&
+    !options.citationMissingReported
+  ) {
+    errors.push(`corpus.xml declares no licence. ${addLicenceHint()}`);
   }
 
   // CITATION.cff
@@ -262,19 +279,22 @@ export async function checkMetadata(
         );
       }
     }
-    const spdx = licenceToSpdx(corpus.licence?.target ?? null);
-    if (!spdx) {
-      warnings.push(
-        'Could not determine the licence from corpus.xml, skipping the ' +
-          'licence comparison.'
-      );
+    if (!corpusSpdx) {
+      if (!noLicence) {
+        warnings.push(
+          `corpus.xml: the licence ${corpus.licence?.target} is not ` +
+            `recognised, skipping the licence comparison.`
+        );
+      }
     } else if (
       citation.licenses.length &&
-      !citation.licenses.some((l) => l.toLowerCase() === spdx.toLowerCase())
+      !citation.licenses.some(
+        (l) => l.toLowerCase() === corpusSpdx.toLowerCase()
+      )
     ) {
       errors.push(
         `CITATION.cff: license ${citation.licenses.join(', ')} does not ` +
-          `match the licence in corpus.xml (${spdx}).`
+          `match the licence in corpus.xml (${corpusSpdx}).`
       );
     }
     if (

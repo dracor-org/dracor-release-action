@@ -12,6 +12,17 @@ export interface License {
 }
 
 /**
+ * How to add a missing licence, for the errors about it.
+ */
+export function addLicenceHint(): string {
+  return (
+    `Run the release with the license input set to one of ` +
+    `${Object.keys(LICENSES).join(', ')}, or add a <licence target="..."> ` +
+    `to the <availability> in the <publicationStmt> of corpus.xml.`
+  );
+}
+
+/**
  * The licences that can be chosen with the `license` input, keyed by SPDX id.
  * Their legal codes are in licenses/ at the root of the repository.
  */
@@ -128,7 +139,8 @@ export function checkLicenseInput(
         `adds a missing licence; change an existing one by hand.`
     );
 
-  if (corpus.licence) {
+  // a licence without target counts as missing, setCorpusLicence adds it
+  if (corpus.licence?.target) {
     const spdx = licenceToSpdx(corpus.licence.target);
     if (spdx !== id) {
       differs('corpus.xml', spdx ?? `the licence ${corpus.licence.target}`);

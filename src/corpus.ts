@@ -153,21 +153,23 @@ function escapeXml(s: string): string {
  */
 export function setCorpusDoi(xml: string, doi: string): string {
   const idno = `<idno type="doi">${escapeXml(doi)}</idno>`;
-  const { start, end } = publicationStmt(xml);
+  const masked = maskComments(xml);
+  const { start, end } = publicationStmt(masked);
 
   // only replace a DOI in the publicationStmt, not one of a cited source
-  const pub = xml.slice(start, end);
-  const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i;
-  if (existing.test(pub)) {
-    return xml.slice(0, start) + pub.replace(existing, idno) + xml.slice(end);
+  const pub = masked.slice(start, end);
+  const existing = /<idno\s+type="doi"\s*>[^<]*<\/idno>/i.exec(pub);
+  if (existing) {
+    const from = start + existing.index;
+    return xml.slice(0, from) + idno + xml.slice(from + existing[0].length);
   }
 
-  const m = nameIdno(xml, start, end);
+  const m = nameIdno(xml, masked, start, end);
   if (!m) {
     throw new Error('No idno with the corpus name found in corpus.xml');
   }
-  const pos = m.index + m[0].length;
-  return `${xml.slice(0, pos)}${lineEnding(xml)}${m[1]}${idno}${xml.slice(pos)}`;
+  const { pos, indent } = m;
+  return `${xml.slice(0, pos)}${lineEnding(xml)}${indent}${idno}${xml.slice(pos)}`;
 }
 
 /**
@@ -183,8 +185,10 @@ export function setCorpusLicence(
 ): string {
   const target = `target="${escapeXml(url).replace(/"/g, '&quot;')}"`;
   const licence = `<licence ${target}>${escapeXml(label)}</licence>`;
-  const { start, end } = publicationStmt(xml);
-  const pub = xml.slice(start, end);
+  // positions are the same as in xml, but tags in comments are not matched
+  const masked = maskComments(xml);
+  const { start, end } = publicationStmt(masked);
+  const pub = masked.slice(start, end);
   const splice = (from: number, to: number, text: string) =>
     xml.slice(0, start + from) + text + xml.slice(start + to);
 
@@ -211,7 +215,7 @@ export function setCorpusLicence(
   const pubIndent = indentAt(xml, start) ?? '';
   const childIndent = (pos?: number) =>
     (pos !== undefined ? indentAt(xml, pos) : null) ??
-    nameIdno(xml, start, end)?.[1] ??
+    nameIdno(xml, masked, start, end)?.indent ??
     `${pubIndent}  `;
   const stepOf = (indent: string) =>
     indent.length > pubIndent.length && indent.startsWith(pubIndent)
@@ -259,28 +263,46 @@ function lineEnding(xml: string): string {
   return xml.includes('\r\n') ? '\r\n' : '\n';
 }
 
-function publicationStmt(xml: string): { start: number; end: number } {
-  const start = xml.search(/<publicationStmt[\s>]/);
-  const end = xml.indexOf('</publicationStmt>', start);
+// replace comments and CDATA sections with spaces, keeping line breaks and
+// positions, so that tags in them are not found by regular expressions
+function maskComments(xml: string): string {
+  return xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, (c) =>
+    c.replace(/[^\r\n]/g, ' ')
+  );
+}
+
+function publicationStmt(masked: string): { start: number; end: number } {
+  const start = masked.search(/<publicationStmt[\s>]/);
+  const end = masked.indexOf('</publicationStmt>', start);
   if (start < 0 || end < 0) {
     throw new Error('No publicationStmt found in corpus.xml');
   }
   return { start, end };
 }
 
-// the line of the idno with the corpus name; group 1 is its indentation
+// the line of the idno with the corpus name: its indentation and the position
+// to insert a following line at, the end of the line unless a comment is open
+// there
 function nameIdno(
   xml: string,
+  masked: string,
   start: number,
   end: number
-): RegExpExecArray | null {
-  const re = /^([ \t]*)<idno(\s[^>]*)?>[^<]*<\/idno>[^\r\n]*$/gm;
+): { indent: string; pos: number } | null {
+  const re = /^[ \t]*(<idno(\s[^>]*)?>[^<]*<\/idno>)[^\r\n]*$/gm;
   re.lastIndex = start;
   let m;
-  while ((m = re.exec(xml)) && m.index < end) {
+  while ((m = re.exec(masked)) && m.index < end) {
     const attrs = m[2] ?? '';
     if (!/\btype=/.test(attrs) || /\btype="URI"/.test(attrs)) {
-      return m;
+      // a comment before the idno is masked, but is not indentation
+      const indent = /^[ \t]*/.exec(xml.slice(m.index))?.[0] ?? '';
+      const idnoEnd = m.index + m[0].indexOf(m[1]) + m[1].length;
+      const lineEnd = m.index + m[0].length;
+      const open = xml.lastIndexOf('<!--', lineEnd);
+      const close = open > idnoEnd ? xml.indexOf('-->', open + 4) : -1;
+      const inComment = open > idnoEnd && (close < 0 || close + 3 > lineEnd);
+      return { indent, pos: inComment ? idnoEnd : lineEnd };
     }
   }
   return null;

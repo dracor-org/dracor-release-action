@@ -10,6 +10,7 @@ import {
   Scalar,
 } from 'yaml';
 import { CorpusInfo, Editor, licenceToSpdx } from './corpus.js';
+import { addLicenceHint } from './license.js';
 import schema from './schemas/cff-1.2.0.json' with { type: 'json' };
 
 export interface CitationInfo {
@@ -283,11 +284,12 @@ export function createCitation(
     missing('no <editor> in <titleStmt> to use as authors');
   }
   const license = licenceToSpdx(corpus.licence?.target ?? null);
-  if (!license) {
-    missing(
-      corpus.licence?.target
-        ? `the licence ${corpus.licence.target} is not recognised`
-        : 'no <licence> with a target in <availability>'
+  if (corpus.licence?.target && !license) {
+    missing(`the licence ${corpus.licence.target} is not recognised`);
+  } else if (!license) {
+    errors.push(
+      `CITATION.cff is missing and cannot be created from corpus.xml: ` +
+        `corpus.xml declares no licence. ${addLicenceHint()}`
     );
   }
   if (errors.length) {

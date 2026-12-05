@@ -195,7 +195,9 @@ describe('checkMetadata', () => {
       ...options,
       repository: 'dracor-org/caldracor',
     });
-    expect(result.errors).toEqual([]);
+    expect(result.errors).toEqual([
+      expect.stringMatching(/declares no licence/),
+    ]);
     const warnings = result.warnings.join('\n');
     expect(warnings).toMatch(/CITATION.cff has 10\.5281\/zenodo\.15039503/);
     expect(warnings).toMatch(/cff-version 1.3.0 is not supported/);
@@ -213,6 +215,56 @@ describe('checkMetadata', () => {
     expect(result.errors).toEqual([
       expect.stringMatching(/license CC-BY-4.0 does not match.*CC0-1.0/),
     ]);
+  });
+
+  it('requires a licence', async () => {
+    const { citation } = ardracor();
+    const corpus = readCorpus(
+      fixture('ardracor', 'corpus.xml').replace(
+        /<availability>[\s\S]*<\/availability>/,
+        ''
+      )
+    );
+    const result = await checkMetadata(corpus, citation, null, options);
+    expect(result.errors).toEqual([
+      expect.stringMatching(
+        /declares no licence\. Run .* license input set to one of CC0-1.0, CC-BY-4.0/
+      ),
+    ]);
+    expect(result.warnings.join()).not.toMatch(/licence/);
+  });
+
+  it('leaves a missing licence to the license input and CITATION.cff', async () => {
+    const { citation } = ardracor();
+    const corpus = readCorpus(
+      fixture('ardracor', 'corpus.xml').replace(
+        /<availability>[\s\S]*<\/availability>/,
+        ''
+      )
+    );
+    for (const o of [
+      { licenseInput: true },
+      { citationMissingReported: true },
+    ]) {
+      const result = await checkMetadata(corpus, citation, null, {
+        ...options,
+        ...o,
+      });
+      expect(result.errors).toEqual([]);
+    }
+  });
+
+  it('warns about an unrecognised licence', async () => {
+    const { citation } = ardracor();
+    const corpus = readCorpus(fixture('ardracor', 'corpus.xml'));
+    corpus.licence = { target: 'https://example.org/licence', text: '' };
+    const result = await checkMetadata(corpus, citation, null, options);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toContainEqual(
+      expect.stringMatching(
+        /licence https:\/\/example.org\/licence is not recognised/
+      )
+    );
   });
 
   it('requires CITATION.cff', async () => {

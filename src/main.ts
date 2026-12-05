@@ -206,6 +206,7 @@ export async function run(): Promise<void> {
       // createCitation has already reported why it could not create the file
       citationMissingReported: citationCreated,
       licenseFile,
+      licenseInput: license !== null,
     });
     errors.push(...result.errors);
     warnings.push(...result.warnings);

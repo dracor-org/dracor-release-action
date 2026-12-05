@@ -190,6 +190,10 @@ missing licence. If any of these files already declares a different licence, the
 release fails, since changing the licence of a published corpus should be a
 deliberate change by hand.
 
+A release also fails if `corpus.xml` declares no licence and the `license` input
+is not given, so that no release reaches Zenodo without a licence. Set the
+licence with the first release.
+
 ## Checks
 
 The action fails with a list of errors if any of these checks fail:
@@ -198,6 +202,7 @@ The action fails with a list of errors if any of these checks fail:
   - has a corpus name and a repository URL matching the repository
   - has no placeholders from the template
   - has at most one DOI `idno`, a bare DOI without resolver
+  - declares a licence (or gets one from the `license` input)
   - has a concept DOI for the first stable release after a release candidate
 - `CITATION.cff`
   - exists or can be created from `corpus.xml` (see above)

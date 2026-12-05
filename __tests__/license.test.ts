@@ -116,6 +116,11 @@ describe('checkLicenseInput', () => {
     ]);
   });
 
+  it('accepts a licence without target', () => {
+    const info = { licence: { target: null, text: 'CC0' } } as CorpusInfo;
+    expect(checkLicenseInput('CC0-1.0', info, null, null, null)).toEqual([]);
+  });
+
   it('leaves an unrecognised licence file to the check', () => {
     expect(
       checkLicenseInput('CC-BY-4.0', corpus(), null, null, {

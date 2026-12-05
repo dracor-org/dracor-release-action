@@ -116,6 +116,48 @@ describe('readCorpus', () => {
 });
 
 describe('setCorpusDoi', () => {
+  it('does not insert the DOI into a comment', () => {
+    const xml = setCorpusDoi(
+      header(`      <idno>test</idno> <!-- a note
+        on two lines -->`),
+      '10.5281/zenodo.123'
+    );
+    expect(xml).toContain(`      <idno>test</idno>
+      <idno type="doi">10.5281/zenodo.123</idno> <!-- a note`);
+    expect(readCorpus(xml).dois).toHaveLength(1);
+  });
+
+  it('keeps the indentation after a comment at the start of the line', () => {
+    const xml = setCorpusDoi(
+      header(`      <!-- name --><idno>test</idno>`),
+      '10.5281/zenodo.123'
+    );
+    expect(xml).toContain(`      <!-- name --><idno>test</idno>
+      <idno type="doi">10.5281/zenodo.123</idno>`);
+  });
+
+  it('ignores comment delimiters in CDATA', () => {
+    const xml = setCorpusDoi(
+      header(`      <p><![CDATA[ <!-- ]]></p>
+      <idno>test</idno>
+      <!-- note -->`),
+      '10.5281/zenodo.123'
+    );
+    expect(readCorpus(xml).dois).toHaveLength(1);
+  });
+
+  it('ignores a DOI in a comment', () => {
+    const xml = setCorpusDoi(
+      header(`      <idno>test</idno>
+      <!-- <idno type="doi">10.5281/zenodo.1</idno> -->`),
+      '10.5281/zenodo.123'
+    );
+    expect(xml).toContain('<!-- <idno type="doi">10.5281/zenodo.1</idno> -->');
+    expect(readCorpus(xml).dois).toEqual([
+      { type: 'doi', value: '10.5281/zenodo.123' },
+    ]);
+  });
+
   it('inserts the DOI after the corpus name with the same indentation', () => {
     // this fixture has CRLF line endings, which must be kept
     const xml = setCorpusDoi(fixture('ardracor'), '10.5281/zenodo.123');
@@ -202,6 +244,22 @@ describe('setCorpusLicence', () => {
     expect(xml).toContain(
       `<availability><licence target="${url}"/><p>Note</p><licence target="https://example.org/">Other</licence></availability>`
     );
+  });
+
+  it('ignores tags in comments', () => {
+    const xml = setCorpusLicence(
+      header(`      <idno>test</idno>
+      <!-- <availability><licence target="https://example.org/">X</licence></availability> -->`),
+      url,
+      'CC0 1.0'
+    );
+    expect(xml).toContain(
+      `      <!-- <availability><licence target="https://example.org/">X</licence></availability> -->
+      <availability>
+        <licence target="${url}">CC0 1.0</licence>
+      </availability>`
+    );
+    expect(readCorpus(xml).licence).toEqual({ target: url, text: 'CC0 1.0' });
   });
 
   it('adds a target to a licence without one', () => {

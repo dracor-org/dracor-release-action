@@ -134,7 +134,9 @@ describe('createCitation', () => {
     expect(text).toBeNull();
     expect(errors).toEqual([
       expect.stringMatching(/cannot be created.*no <editor>/),
-      expect.stringMatching(/cannot be created.*no <licence>/),
+      expect.stringMatching(
+        /cannot be created.*declares no licence\. Run .* license input/
+      ),
     ]);
   });
 
