@@ -1,7 +1,7 @@
 {
   "name": "dracor-release-action",
   "description": "GitHub action preparing releases of DraCor corpora",
-  "version": "0.0.0",
+  "version": "1.3.1",
   "author": "Carsten Milling <cmil@hashtable.de>",
   "private": true,
   "license": "MIT",
